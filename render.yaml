@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: inventory-sales
+    runtime: docker
+    plan: starter          # persistent disks need a paid plan
+    healthCheckPath: /healthz
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /data/inventory.db
