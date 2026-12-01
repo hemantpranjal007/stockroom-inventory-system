@@ -54,7 +54,9 @@ describe("signup: joining with an invite code", () => {
   it("invite codes are case-insensitive", async () => {
     const a = await signup({ username: "owner", password: "password123" });
     const code = (await request(app).get("/api/auth/me").set("Authorization", `Bearer ${a.body.token}`)).body.shop.invite_code;
-    expect((await signup({ username: "h1", password: "password123", inviteCode: code.toLowerCase() })).status).toBe(201);
+    const r = await signup({ username: "helper1", password: "password123", inviteCode: code.toLowerCase() });
+    expect(r.status).toBe(201);                       // lower-cased code is accepted...
+    expect(r.body.user.shopId).toBe(a.body.user.shopId); // ...and lands in the SAME shop, not a new one
   });
   it("rejects a wrong code", async () => {
     expect((await signup({ username: "x1x", password: "password123", inviteCode: "NOPENOPE00" })).status).toBe(404);
