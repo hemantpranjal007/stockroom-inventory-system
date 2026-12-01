@@ -6,7 +6,7 @@ import { ChartTip, shortDay } from "./charts.jsx";
 const RANGES = [7, 14, 30];
 
 /** Revenue (bright area) vs profit (dashed). Range switch re-queries the API. Peak day is marked with a label. */
-export default function RevenueChart({ data, days, onDays, loading }) {
+export default function RevenueChart({ data, days, onDays, loading , bare }) {
   const gid = useId().replace(/:/g, "");
   const peak = useMemo(() => data.reduce((m, p) => (p.revenue_paise > (m?.revenue_paise ?? -1) ? p : m), null), [data]);
   const totals = useMemo(() => ({
@@ -16,7 +16,7 @@ export default function RevenueChart({ data, days, onDays, loading }) {
   const margin = totals.rev ? Math.round((totals.pro / totals.rev) * 100) : 0;
 
   return (
-    <div className="card chart-card">
+    <div className={bare ? "chart-bare" : "card chart-card"}>
       <div className="chart-head">
         <div>
           <h3>Revenue &amp; profit</h3>

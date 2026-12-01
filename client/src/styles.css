@@ -366,3 +366,76 @@ button.primary:hover:not(:disabled){transform:translateY(-1px);filter:brightness
 .cart .empty-state{padding:20px 8px}
 .total-val{font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){.skel,.tile.pop{animation:none}.sb-fill{transition:none}}
+
+/* ================= bento grid ================= */
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:minmax(150px,auto);gap:14px;margin-bottom:16px}
+.bento-tile{grid-column:span var(--span,4);grid-row:span var(--rows,1);position:relative;overflow:hidden;isolation:isolate;
+  background:linear-gradient(180deg,#ffffff0a,#ffffff03),rgba(12,12,12,.88);border:1px solid #ffffff17;border-radius:18px;padding:18px 18px 16px;
+  box-shadow:0 1px 0 #ffffff10 inset,0 18px 50px #00000066;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  display:flex;flex-direction:column;min-width:0;animation:rise2 .55s cubic-bezier(.2,.7,.2,1) both;transition:border-color .2s,transform .2s}
+.bento-tile::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:0;transition:opacity .25s;
+  background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),#ffffff1c,transparent 70%)}
+.bento-tile:hover{border-color:#ffffff33}.bento-tile:hover::before{opacity:1}
+.bento-tile.tone-hero{border-color:#ffffff26;background:linear-gradient(180deg,#ffffff0e,#ffffff03),rgba(10,10,10,.9)}
+.bento-tile.is-warn{border-color:#4a3d16}
+.bt-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+.bt-head h3{margin:0}
+.chart-bare{display:flex;flex-direction:column;flex:1;min-height:0}
+.chart-bare .chart-head h3{display:none}                 /* the tile header already carries the title */
+.chart-bare .chart-head{margin-bottom:4px}
+.t-revenue .recharts-responsive-container{min-height:300px}
+/* stats */
+.stat-tile{display:flex;flex-direction:column;justify-content:space-between;height:100%;gap:6px}
+.stat-num{font-size:clamp(26px,2.6vw,36px);font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.05}
+.stat-tile.is-warn .stat-num{color:var(--warn)}
+.tabnum{font-variant-numeric:tabular-nums}
+/* ring */
+.margin-tile{display:flex;align-items:center;gap:16px;height:100%}
+.mt-meta{flex:1;min-width:0}.mt-num{font-size:24px;font-weight:600;letter-spacing:-.02em;margin:2px 0 6px;font-variant-numeric:tabular-nums}
+.ring{position:relative;flex:none}
+.ring-arc{transition:stroke-dasharray 1s cubic-bezier(.2,.7,.2,1)}
+.ring-centre{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.ring-centre b{font-size:18px;letter-spacing:-.02em}
+/* rhythm */
+.rhythm{display:flex;flex-direction:column;gap:8px;height:100%;justify-content:space-between}
+.rh-bars{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;align-items:end;height:84px}
+.rh-col{display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.rh-bar{display:block;width:100%;border-radius:6px;background:linear-gradient(180deg,#6a6a6a,#2a2a2a);transform-origin:bottom;animation:growY .8s cubic-bezier(.2,.7,.2,1) both}
+.rh-col.best .rh-bar{background:linear-gradient(180deg,#fff,#9a9a9a)}
+.rh-col.today .rh-bar{outline:1.5px solid #fafafa;outline-offset:2px}
+.rh-lbl{font-size:11px;color:#a8a8a8}
+@keyframes growY{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+/* days */
+.days{display:grid;gap:10px;margin-top:2px}
+.day-row{display:grid;grid-template-columns:70px 1fr auto;gap:10px;align-items:baseline;padding-bottom:10px;border-bottom:1px solid #ffffff0d}
+.day-row:last-child{border:0;padding:0}
+/* restock + recent */
+.restock,.recent{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.restock li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center}
+.rs-name{display:flex;flex-direction:column;min-width:0}.rs-name span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.restock .stockbar{justify-content:flex-end}.restock .sb-track{width:70px}
+button.mini{padding:3px 10px;font-size:12px;border-radius:99px}
+.recent li{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center}
+.recent .av{margin:0}
+.rc-main{display:flex;flex-direction:column;min-width:0}.rc-main span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li.more{display:block!important}
+/* actions */
+.actions-tile{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.actions-tile button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:11px 12px;text-align:left;border-radius:12px}
+.actions-tile button span{font-size:12px;color:#a8a8a8}
+.actions-tile button.primary span{color:#333}
+/* top products / donut inside tiles: drop their own card padding rhythm */
+.bento-tile .rank{margin-top:2px}.bento-tile .cat-list{margin-top:4px}
+.bento-tile .donut-val{font-size:18px}
+/* responsive: class-driven (no attribute matching on inline styles). 12 -> 6 -> 1 columns. */
+@media(max-width:1180px){
+  .bento{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .bento-tile{grid-row:auto}
+  .bento-tile.span-3,.bento-tile.span-4{grid-column:span 3}
+  .bento-tile.span-5,.bento-tile.span-6,.bento-tile.span-8{grid-column:span 6}
+}
+@media(max-width:700px){
+  .bento{grid-template-columns:1fr}
+  .bento-tile[class*="span-"]{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.rh-bar,.bento-tile{animation:none!important}.ring-arc{transition:none}}

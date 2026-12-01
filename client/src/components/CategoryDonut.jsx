@@ -6,7 +6,7 @@ import { PATTERNS, PatternDefs, Swatch } from "./charts.jsx";
 const pct = (v) => (v > 0 && v < 0.01 ? "<1%" : `${Math.round(v * 100)}%`);
 
 /** Hatched greyscale donut. Hover a slice OR a legend row to focus it; the centre shows that category (else the total). */
-export default function CategoryDonut({ data }) {
+export default function CategoryDonut({ data , bare }) {
   const uid = useId().replace(/:/g, "");
   const ids = PATTERNS.map((_, i) => `${uid}-${i}`);
   const [hot, setHot] = useState(null);
@@ -17,7 +17,7 @@ export default function CategoryDonut({ data }) {
   const renderActive = (p) => <Sector {...p} outerRadius={p.outerRadius + 5} />;
 
   return (
-    <div className="card chart-card">
+    <div className={bare ? "chart-bare" : "card chart-card"}>
       <div className="chart-head"><h3>Sales by category</h3></div>
       <div className="donut">
         <ResponsiveContainer width="100%" height={210}>

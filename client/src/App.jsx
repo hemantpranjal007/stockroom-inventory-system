@@ -74,7 +74,7 @@ export default function App() {
             {"\u26A0"} {low.length} item{low.length > 1 ? "s" : ""} at or below reorder level: {low.slice(0, 3).map((p) => p.name).join(", ")}{low.length > 3 ? "\u2026" : ""}
           </div>
         )}
-        {tab === "Dashboard" && <Dashboard tick={tick} user={user} shop={shop} go={setTab} />}
+        {tab === "Dashboard" && <Dashboard tick={tick} user={user} shop={shop} go={setTab} refresh={refresh} openPalette={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))} />}
         {tab === "Products" && <Products tick={tick} refresh={refresh} isAdmin={isAdmin} />}
         {tab === "Billing" && <Billing tick={tick} refresh={refresh} />}
         {tab === "Sales" && <Sales tick={tick} />}
