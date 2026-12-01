@@ -1,13 +1,11 @@
 services:
   - type: web
-    name: inventory-sales
+    name: stockroom
     runtime: docker
     plan: starter          # persistent disks need a paid plan
     healthCheckPath: /healthz
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
+    disk: { name: data, mountPath: /data, sizeGB: 1 }
     envVars:
-      - key: DB_PATH
-        value: /data/inventory.db
+      - { key: DB_PATH, value: /data/inventory.db }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: ADMIN_PASSWORD, sync: false }   # set in the Render dashboard

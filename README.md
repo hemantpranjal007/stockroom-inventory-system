@@ -1,84 +1,78 @@
 # Stockroom: Inventory & Sales Management System
 
-Full-stack inventory, billing and analytics app for a small shop or club store. React + Vite frontend, Express + SQLite backend, PDF invoices, one-container Docker deploy.
-
 ![CI](https://github.com/hemantpranjal007/stockroom-inventory-system/actions/workflows/ci.yml/badge.svg)
 
-<!-- Add screenshots to docs/img/ then uncomment:
+Full-stack inventory, billing and analytics for a small shop or club store. React + Vite, Express, SQLite, JWT auth with roles, PDF invoices, one-container Docker deploy.
+
+<!-- Add screenshots to docs/img/ and uncomment:
 ![Dashboard](docs/img/dashboard.png)
 ![Billing](docs/img/billing.png)
 -->
 
 ## Features
-- **Products**: CRUD, search by name/SKU/category, per-product reorder level
-- **Stock ledger**: every change (opening, restock, adjustment, sale) is an append-only row in `stock_movements`
-- **Billing**: cart to atomic checkout to PDF invoice
+- **Auth & roles**: JWT login. `admin` manages products, stock and users; `staff` can sell and view. Enforced on the server, not just hidden in the UI.
+- **Products & stock**: CRUD, search, reorder levels, append-only stock ledger
+- **Billing**: cart to atomic checkout to PDF invoice, with idempotency keys against double-submits
 - **Low-stock alerts**: badge and banner when `stock <= reorder_level`
-- **Dashboard**: revenue, profit, orders, stock value, 14-day trend, top products, category split
+- **Dashboard**: revenue, profit, 14-day trend, top products, category split
+- **Sales history**: keyset pagination and date filters
 
 ## Engineering decisions
 
 | Problem | Decision |
 |---|---|
-| Overselling | Checkout runs in one DB transaction. Any short line rolls back the whole sale. `CHECK(stock >= 0)` is the DB-level backstop. |
-| Duplicate cart lines | Merged by product before the stock check, so 3+3 against stock 5 cannot pass as two valid lines. |
-| Price edits rewriting history | `sale_items` snapshots `unit_price` and `unit_cost`. |
-| Auditability | `products.stock` is a running total; `stock_movements` is the ledger. Invariant: `stock = SUM(delta)`. |
-| Dashboard speed | `sales.total/profit` denormalized; `idx_sales_date` bounds the trend query. |
+| Overselling | `UPDATE ... SET stock = stock - ? WHERE id = ? AND stock >= ?` and check rows changed, inside one transaction. Any short line rolls the whole sale back. `CHECK(stock >= 0)` is the DB backstop. |
+| Float rounding | All money is **integer paise**. Floats never touch storage; conversion happens only at the UI edge. |
+| Double-clicked "Complete sale" / retries | Client sends an `idempotencyKey`; a repeat returns the original sale (HTTP 200) instead of creating a second. |
+| Duplicate cart lines | Merged by product before the stock check. |
+| Price edits rewriting history | `sale_items` snapshots unit price and cost. |
+| Auditability | `stock = SUM(movements)` is an invariant, covered by a test. |
+| Deep sales history | Keyset pagination (`before=<id>`), stable under inserts, no OFFSET scans. |
+| Input trust | Zod schemas on every route; one error shape `{error, details[]}`. |
 
-Diagrams (ER, checkout sequence) and the API table: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Interview prep: [docs/VIVA_QA.md](docs/VIVA_QA.md).
+Layers: `routes/` (HTTP + validation) -> `services/` (business rules, transactions) -> `db/` (schema, connection). Services contain the logic and know nothing about HTTP. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/VIVA_QA.md](docs/VIVA_QA.md).
 
-## Quick start
-Requires Node 20+.
-
+## Quick start (Node 20+)
 ```bash
-# Terminal 1: API on :4000
-cd server
-npm install
-npm run seed      # demo data: 10 products, 14 days of sales
-npm start
-
-# Terminal 2: UI on :5173 (proxies /api to :4000)
-cd client
-npm install
-npm run dev
+npm run setup      # installs root, server and client deps
+npm run seed       # demo data + logins
+npm run dev        # API :4000 + UI :5173, one terminal
 ```
+Open http://localhost:5173. Seeded logins: `admin / admin12345` (full access), `staff / staff12345` (sell only).
 
-**Single-port mode** (what the Docker image does):
-```bash
-cd client && npm run build
-cd ../server && npm start        # UI + API on http://localhost:4000
-```
+PowerShell 5.1 has no `&&`; use the npm scripts above, which avoid it.
 
-PowerShell 5.1 has no `&&`; run the commands on separate lines.
+**Single-port mode** (what Docker runs): `npm run build && npm start`, then http://localhost:4000.
+
+## Configuration
+Copy `server/.env.example` to `server/.env`.
+
+| Var | Purpose |
+|---|---|
+| `JWT_SECRET` | **Required in production.** Server refuses to boot without it. |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Creates the first admin when the users table is empty. Password required in production. |
+| `DB_PATH` | SQLite file (`/data/inventory.db` in Docker) |
+| `SHOP_NAME`, `SHOP_ADDRESS`, `INVOICE_PREFIX` | Appear on invoices |
+| `CORS_ORIGIN` | Only if the UI is hosted separately |
 
 ## Tests
 ```bash
-cd server && npm test
+npm test
 ```
-17 API tests (Vitest + Supertest, in-memory SQLite): checkout math, atomic rollback, duplicate-line merge, oversell loop, price snapshot, validation, low-stock, invoice PDF, dashboard KPIs. CI runs them on every push (`.github/workflows/ci.yml`).
+Vitest + Supertest against in-memory SQLite: auth and RBAC, validation, checkout atomicity and rollback, duplicate-line merge, idempotency, ledger invariant, pagination, invoice PDF, dashboard KPIs. CI also runs ESLint and builds the client.
 
-## Docker / deploy
+## Deploy
 ```bash
-docker compose up --build -d         # http://localhost:4000, data in the inv_data volume
+JWT_SECRET=$(openssl rand -hex 32) ADMIN_PASSWORD=choose-one docker compose up --build -d
 ```
-Configs for Render (`render.yaml`) and Fly.io (`fly.toml`) are included. SQLite needs a **persistent volume**; serverless hosts will lose data. Keep to one instance.
+`render.yaml` and `fly.toml` are included. SQLite needs a persistent volume and a single instance.
 
-Env vars: `PORT` (4000), `DB_PATH` (`/data/inventory.db`), `CORS_ORIGIN` (only if the UI is hosted separately).
-
-## Project layout
-```
-server/  src/{db,index,seed}.js   test/api.test.js
-client/  src/{App,api}.js(x)      pages/{Dashboard,Products,Billing,Sales}.jsx
-docs/    ARCHITECTURE.md  VIVA_QA.md
-```
-
-## Known limitations (deliberate for a prototype)
-- **No authentication.** Anyone with the URL can modify data. Add JWT + roles before exposing it.
-- **Money is stored as REAL**, rounded to 2dp. Production should use integer minor units.
-- **SQLite = single writer.** The check-then-decrement is safe in one process only. On Postgres use `UPDATE ... SET stock = stock - $1 WHERE id = $2 AND stock >= $1` and check the row count.
-- No returns/refunds, pagination on sales (capped at 200), or input schema validation.
-- No backups configured.
+## Limitations (known, deliberate)
+- SQLite is single-writer: one instance only. The SQL is portable; moving to Postgres is a driver and migrations change, and the atomic-decrement pattern already works there.
+- No refresh tokens or password reset; JWT lives in `localStorage` (XSS-exposed). Production would use httpOnly cookies.
+- The invoice link passes the JWT as a `?token=` query parameter so it opens in a new tab. It leaks into logs and history; a short-lived signed URL would be better.
+- No rate limiting on `/auth/login`.
+- No returns/refunds or purchase orders.
 
 ## Roadmap
-Auth and roles, integer money, Zod validation, returns, purchase orders, multi-shop (`shop_id`), Postgres.
+Postgres + migrations, httpOnly cookie sessions, login rate limiting, returns, purchase orders, multi-shop (`shop_id`).

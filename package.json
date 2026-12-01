@@ -1,0 +1,19 @@
+{
+  "name": "stockroom",
+  "private": true,
+  "version": "2.0.0",
+  "scripts": {
+    "setup": "npm install --prefix server && npm install --prefix client",
+    "dev": "concurrently -n api,ui -c gray,white \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "seed": "npm run seed --prefix server",
+    "test": "npm test --prefix server",
+    "lint": "npm run lint --prefix server",
+    "build": "npm run build --prefix client",
+    "start": "npm start --prefix server",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "prettier": "^3.3.3"
+  }
+}

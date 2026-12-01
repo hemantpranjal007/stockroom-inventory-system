@@ -1,97 +1,82 @@
 import { useEffect, useState } from "react";
-import {
-  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell,
-  CartesianGrid, Legend, LabelList,
-} from "recharts";
-import { api, inr } from "../api.js";
+import { api, inrWhole } from "../api.js";
+import HeroField from "../components/HeroField.jsx";
+import CountUp from "../components/CountUp.jsx";
+import Sparkline from "../components/Sparkline.jsx";
+import RevenueChart from "../components/RevenueChart.jsx";
+import CategoryDonut from "../components/CategoryDonut.jsx";
+import TopProducts from "../components/TopProducts.jsx";
 
-// All >= 3:1 against the #111 panel. Distinct in lightness AND tint so they separate without color alone.
-const SLICES = ["#fafafa", "#9fb4ff", "#7fdcc2", "#f2c46d", "#e58fb0", "#b6b6b6", "#8a7fe0"];
-const compact = (n) => "₹" + new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+const greeting = () => { const h = new Date().getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 
-const tip = {
-  contentStyle: { background: "#1a1a1a", border: "1px solid #3a3a3a", borderRadius: 8, fontSize: 13 },
-  itemStyle: { color: "#fafafa" },
-  labelStyle: { color: "#b3b3b3", marginBottom: 4 },
-  cursor: { stroke: "#444" },
-};
-const axis = { fill: "#b3b3b3", fontSize: 12 };
 
-export default function Dashboard({ tick }) {
+export default function Dashboard({ tick, user, shop, go }) {
   const [d, setD] = useState(null);
-  useEffect(() => { api.dashboard().then(setD); }, [tick]);
+  const [err, setErr] = useState("");
+  const [days, setDays] = useState(14);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    let live = true;                      // ignore a slow response from a superseded range
+    setErr(""); setLoading(true);
+    api.dashboard(days).then((r) => live && setD(r)).catch((e) => live && setErr(e.message)).finally(() => live && setLoading(false));
+    return () => { live = false; };
+  }, [tick, days]);
+  if (err) return <p className="error" role="alert">Could not load dashboard: {err}</p>;
   if (!d) return <p className="muted">Loading…</p>;
   const k = d.kpis;
-  const cards = [
-    ["Revenue", inr(k.revenue)], ["Profit", inr(k.profit)], ["Orders", k.orders],
-    ["Stock value (cost)", inr(k.stockValue)], ["Products", k.products], ["Low stock", k.lowStock, k.lowStock > 0],
+  // trend: compare the latest half of the window to the earlier half (honest, no invented baseline)
+  const rev = d.trend.map((t) => t.revenue_paise), pro = d.trend.map((t) => t.profit_paise);
+  const half = Math.floor(rev.length / 2);
+  const sum = (arr) => arr.reduce((x, y) => x + y, 0);
+  const pct = (arr) => { if (arr.length < 4 || sum(arr.slice(0, half)) === 0) return null; return Math.round(((sum(arr.slice(half)) - sum(arr.slice(0, half))) / sum(arr.slice(0, half))) * 100); };
+  const kpiCards = [
+    { label: "Revenue", value: k.revenue_paise, format: (v) => inrWhole(v), spark: rev, delta: pct(rev) },
+    { label: "Profit", value: k.profit_paise, format: (v) => inrWhole(v), spark: pro, delta: pct(pro) },
+    { label: "Orders", value: k.orders, note: "all time" },
+    { label: "Stock value (cost)", value: k.stock_value_paise, format: (v) => inrWhole(v), note: `${k.products} products` },
+    { label: "Low stock", value: k.low_stock, warn: k.low_stock > 0, note: k.low_stock ? "needs reorder" : "all healthy" },
   ];
-  const catTotal = d.byCategory.reduce((s, c) => s + c.value, 0);
+  const empty = k.orders === 0;
 
   return (
     <>
-      <h1>Overview</h1>
+      <section className="hero">
+        <HeroField />
+        <div className="hero-fade" aria-hidden="true" />
+        <div className="hero-body">
+          <p className="eyebrow">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</p>
+          <h1 className="hero-title">{greeting()}, {(user?.username || "there")}.</h1>
+          <p className="hero-sub">
+            {empty
+              ? `${shop?.name || "Your shop"} is ready. Make your first sale to bring this dashboard to life.`
+              : <>{shop?.name} has made <b><CountUp value={k.revenue_paise} format={(v) => inrWhole(v)} /></b> across <b><CountUp value={k.orders} /></b> orders
+                {k.low_stock > 0 ? <>, and <b className="warn-text">{k.low_stock} item{k.low_stock > 1 ? "s" : ""}</b> need restocking.</> : ", with stock levels healthy."}</>}
+          </p>
+          <div className="hero-cta">
+            <button className="primary" onClick={() => go?.("Billing")}>New sale</button>
+            <button onClick={() => go?.("Products")}>Manage stock</button>
+            <span className="kbd-hint muted sm"><kbd>Ctrl</kbd> <kbd>K</kbd> for commands</span>
+          </div>
+        </div>
+      </section>
+
+      {empty && <div className="card empty"><b>No sales yet.</b><p className="muted">Go to Billing, add a product to the cart and complete a sale. Charts fill in automatically.</p></div>}
+
       <div className="grid kpis">
-        {cards.map(([l, v, warn]) => (
-          <div className="card" key={l}>
-            <div className="muted sm">{l}</div>
-            <div className="kpi" style={warn ? { color: "var(--warn)" } : null}>{v}</div>
+        {kpiCards.map((c, i) => (
+          <div className={"card kpi-card" + (c.warn ? " is-warn" : "")} key={c.label} style={{ animationDelay: `${i * 60}ms` }}>
+            <div className="kpi-top"><span className="muted sm">{c.label}</span>{c.delta != null && <span className={"delta " + (c.delta >= 0 ? "up" : "down")}>{c.delta >= 0 ? "▲" : "▼"} {Math.abs(c.delta)}%</span>}</div>
+            <div className="kpi"><CountUp value={c.value} format={c.format} /></div>
+            {c.spark ? <Sparkline data={c.spark} stroke={c.warn ? "#e5b94e" : "#fafafa"} /> : <div className="kpi-note muted sm">{c.note}</div>}
           </div>
         ))}
       </div>
 
-      <div className="grid two">
-        <div className="card">
-          <h3>Revenue &amp; profit · 14 days</h3>
-          <ResponsiveContainer width="100%" height={280}>
-            <LineChart data={d.trend} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="#242424" vertical={false} />
-              <XAxis dataKey="d" tick={axis} tickFormatter={(s) => s.slice(5)} tickLine={false} axisLine={{ stroke: "#333" }} />
-              <YAxis tick={axis} width={56} tickFormatter={compact} tickLine={false} axisLine={false} />
-              <Tooltip {...tip} formatter={(v, n) => [inr(v), n]} />
-              <Legend verticalAlign="top" align="right" height={30} iconType="plainline" wrapperStyle={{ color: "#fafafa", fontSize: 13 }} />
-              <Line name="Revenue" type="monotone" dataKey="revenue" stroke="#fafafa" strokeWidth={2.5} dot={{ r: 2.5, fill: "#fafafa" }} activeDot={{ r: 5 }} />
-              <Line name="Profit" type="monotone" dataKey="profit" stroke="#7fdcc2" strokeWidth={2.5} dot={{ r: 2.5, fill: "#7fdcc2" }} activeDot={{ r: 5 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div className="card">
-          <h3>Sales by category</h3>
-          <ResponsiveContainer width="100%" height={190}>
-            <PieChart>
-              <Pie data={d.byCategory} dataKey="value" nameKey="name" innerRadius={52} outerRadius={84} paddingAngle={2} stroke="#111" strokeWidth={2}>
-                {d.byCategory.map((_, i) => <Cell key={i} fill={SLICES[i % SLICES.length]} />)}
-              </Pie>
-              <Tooltip {...tip} formatter={(v, n) => [inr(v), n]} />
-            </PieChart>
-          </ResponsiveContainer>
-          <ul className="legend">
-            {d.byCategory.map((c, i) => (
-              <li key={c.name}>
-                <span className="dot" style={{ background: SLICES[i % SLICES.length] }} />
-                <span className="name">{c.name}</span>
-                <span className="pct">{Math.round((c.value / catTotal) * 100)}%</span>
-                <span className="val">{inr(c.value)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      <div className="grid charts">
+        <RevenueChart data={d.trend} days={days} onDays={setDays} loading={loading} />
+        <CategoryDonut data={d.byCategory} />
       </div>
-
-      <div className="card">
-        <h3>Top products by revenue</h3>
-        <ResponsiveContainer width="100%" height={260}>
-          <BarChart data={d.topProducts} layout="vertical" margin={{ left: 8, right: 90, top: 4, bottom: 4 }} barCategoryGap={10}>
-            <XAxis type="number" hide />
-            <YAxis type="category" dataKey="name" width={150} tick={{ ...axis, fill: "#e6e6e6", fontSize: 13 }} tickLine={false} axisLine={false} />
-            <Tooltip {...tip} cursor={{ fill: "#ffffff0d" }} formatter={(v, n, p) => [`${inr(v)} · ${p.payload.qty} units`, "Revenue"]} />
-            <Bar dataKey="revenue" fill="#fafafa" radius={[0, 4, 4, 0]}>
-              <LabelList dataKey="revenue" position="right" formatter={inr} fill="#fafafa" fontSize={13} />
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+      <TopProducts data={d.topProducts} totalRevenue={k.revenue_paise} />
     </>
   );
 }
