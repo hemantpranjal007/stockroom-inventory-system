@@ -6,7 +6,7 @@ RUN npm ci || npm install
 COPY client/ ./
 RUN npm run build
 
-# ---- build server deps (native module needs toolchain) ----
+# ---- server deps (better-sqlite3 needs a toolchain if no prebuilt binary) ----
 FROM node:20-alpine AS deps
 RUN apk add --no-cache python3 make g++
 WORKDIR /app/server

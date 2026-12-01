@@ -1,20 +1,28 @@
 {
-  "name": "inventory-server",
-  "version": "1.0.0",
+  "name": "stockroom-server",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
+    "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "seed": "node src/seed.js",
-    "test": "vitest run"
+    "seed": "node src/db/seed.js",
+    "test": "vitest run",
+    "lint": "eslint src test"
   },
   "dependencies": {
+    "bcryptjs": "^2.4.3",
     "better-sqlite3": "^11.5.0",
     "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
     "express": "^4.21.0",
-    "pdfkit": "^0.15.0"
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "pdfkit": "^0.15.0",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
-    "vitest": "^2.1.4",
-    "supertest": "^7.0.0"
+    "eslint": "^9.14.0",
+    "supertest": "^7.0.0",
+    "vitest": "^2.1.4"
   }
 }

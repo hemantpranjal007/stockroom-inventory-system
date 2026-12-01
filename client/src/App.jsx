@@ -1,42 +1,84 @@
-import { useEffect, useState } from "react";
-import { api } from "./api.js";
+import { useEffect, useState, useCallback } from "react";
+import { api, auth, setUnauthorizedHandler } from "./api.js";
+import Login from "./pages/Login.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Products from "./pages/Products.jsx";
 import Billing from "./pages/Billing.jsx";
 import Sales from "./pages/Sales.jsx";
+import Team from "./pages/Team.jsx";
+import AppBackdrop from "./components/AppBackdrop.jsx";
+import CommandPalette from "./components/CommandPalette.jsx";
 
-const ICON = { Dashboard: "◧", Products: "▤", Billing: "◉", Sales: "≡" };
+const ICON = { Dashboard: "\u25E7", Products: "\u25A4", Billing: "\u25C9", Sales: "\u2261", Team: "\u25CE" };
 const TABS = ["Dashboard", "Products", "Billing", "Sales"];
 
 export default function App() {
+  const [user, setUser] = useState(null);
+  const [shop, setShop] = useState(null);
+  const [bg, setBg] = useState(() => localStorage.getItem("stockroom.bg") !== "off");
+  const toggleBg = () => setBg((v) => { localStorage.setItem("stockroom.bg", v ? "off" : "on"); return !v; });
+  const [ready, setReady] = useState(false);
   const [tab, setTab] = useState("Dashboard");
   const [low, setLow] = useState([]);
   const [tick, setTick] = useState(0);
-  const refresh = () => setTick((t) => t + 1);
-  useEffect(() => { api.lowStock().then(setLow).catch(() => {}); }, [tick]);
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
 
+  const logout = useCallback(() => { auth.token = null; setUser(null); setShop(null); setTab("Dashboard"); }, []);
+  useEffect(() => { setUnauthorizedHandler(logout); }, [logout]);
+
+  // restore session
+  useEffect(() => {
+    if (!auth.token) return setReady(true);
+    api.me().then((m) => { setUser(m); setShop(m.shop); }).catch(() => (auth.token = null)).finally(() => setReady(true));
+  }, []);
+
+  useEffect(() => { if (user) api.lowStock().then(setLow).catch(() => {}); }, [tick, user]);
+
+  if (!ready) return null;
+  if (!user) return <Login onLogin={(u) => { setUser(u); api.me().then((m) => { setUser(m); setShop(m.shop); }); }} />;
+
+  const isAdmin = user.role === "admin";
+  const tabs = isAdmin ? [...TABS, "Team"] : TABS;
   return (
-    <div className="shell">
+    <div className={"shell" + (bg ? " has-bg" : "")}>
+      <AppBackdrop enabled={bg} />
+      <CommandPalette items={[
+        ...tabs.map((t) => ({ id: "go-" + t, label: `Go to ${t}`, hint: "navigate", run: () => setTab(t) })),
+        { id: "bg", label: `Turn background ${bg ? "off" : "on"}`, hint: "view", run: toggleBg },
+        { id: "out", label: "Sign out", hint: "account", run: logout },
+      ]} />
       <aside>
-        <div className="brand">Stockroom</div>
-        {TABS.map((t) => (
+        <div className="brand">Stockroom<div className="ws">{shop?.name}</div></div>
+        {tabs.map((t) => (
           <button key={t} className={"nav" + (tab === t ? " on" : "")} onClick={() => setTab(t)}>
             <span className="lbl"><span className="ico">{ICON[t]}</span>{t}</span>
             {t === "Products" && low.length > 0 && <span className="badge">{low.length}</span>}
           </button>
         ))}
+        <div className="spacer" />
+        <div className="who">
+          <div className="avatar">{(user.name || user.username || "?")[0].toUpperCase()}</div>
+          <div className="who-text">
+            <div>{user.name || user.username}</div>
+            <span className={"chip " + user.role}>{user.role}</span>
+          </div>
+          <button className="linklike" onClick={logout} title="Sign out">Sign out</button>
+        </div>
+        <button className="linklike bg-toggle" onClick={toggleBg} aria-pressed={bg} title="Animated background">
+          Background: {bg ? "on" : "off"}
+        </button>
       </aside>
       <main>
         {low.length > 0 && tab !== "Products" && (
           <div className="alert" onClick={() => setTab("Products")}>
-            ⚠ {low.length} item{low.length > 1 ? "s" : ""} at or below reorder level: {low.slice(0, 3).map((p) => p.name).join(", ")}
-            {low.length > 3 ? "…" : ""}
+            {"\u26A0"} {low.length} item{low.length > 1 ? "s" : ""} at or below reorder level: {low.slice(0, 3).map((p) => p.name).join(", ")}{low.length > 3 ? "\u2026" : ""}
           </div>
         )}
-        {tab === "Dashboard" && <Dashboard tick={tick} />}
-        {tab === "Products" && <Products tick={tick} refresh={refresh} />}
+        {tab === "Dashboard" && <Dashboard tick={tick} user={user} shop={shop} go={setTab} />}
+        {tab === "Products" && <Products tick={tick} refresh={refresh} isAdmin={isAdmin} />}
         {tab === "Billing" && <Billing tick={tick} refresh={refresh} />}
         {tab === "Sales" && <Sales tick={tick} />}
+        {tab === "Team" && isAdmin && shop && <Team user={user} shop={shop} onShopChange={setShop} />}
       </main>
     </div>
   );

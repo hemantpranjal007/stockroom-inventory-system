@@ -1,28 +1,34 @@
 # Viva / interview prep
 
-**Why SQLite over Postgres?**
-Zero-ops, single file, ACID, and enough for a single-shop workload. Trade-off: one writer, no horizontal scaling. Migration path: the SQL is plain; swap the driver and wrap transactions in `BEGIN ... FOR UPDATE`.
-
 **How do you prevent overselling?**
-Three layers: (1) UI caps qty at displayed stock, (2) server re-checks inside a transaction and rolls back on any short line, (3) `CHECK(stock >= 0)` makes the DB reject it regardless of app bugs. UI is convenience; the server and DB are the guarantee.
+Three layers: UI caps quantity; the service runs `UPDATE ... SET stock = stock - ? WHERE id = ? AND stock >= ?` and treats 0 rows changed as "insufficient"; and `CHECK(stock >= 0)` rejects anything that slips through. The atomic conditional UPDATE means there is no read-then-write gap, so the same SQL is also correct on Postgres with many app instances.
 
-**What if two cashiers sell the last unit at the same time?**
-In one Node process the synchronous driver serializes them: the second sees stock 0 and gets 409. Across multiple processes/instances on Postgres you'd need `SELECT ... FOR UPDATE` or an atomic `UPDATE ... SET stock = stock - ? WHERE stock >= ?` and check `rowsAffected`.
+**Two cashiers, last unit?**
+Both run the conditional UPDATE. The database serializes row updates, so exactly one sees `changes = 1`; the other gets 0 and a 409.
+
+**Why integer paise?**
+Binary floats cannot represent 0.1 exactly, and errors accumulate across thousands of sums. Integers are exact. Conversion to rupees happens only when rendering.
+
+**What is the idempotency key for?**
+A double-click or a retry after a timeout would otherwise create two sales and deduct stock twice. The client generates one key per cart; the server stores it with a UNIQUE constraint and returns the original sale on repeat.
+
+**Why keyset pagination instead of OFFSET?**
+`WHERE id < ? ORDER BY id DESC LIMIT n` uses the primary key index, costs the same on page 1 and page 1000, and does not skip or duplicate rows when new sales arrive between page loads.
 
 **Why store unit_price on sale_items?**
-Prices change; invoices and profit reports must not. It's the standard snapshot pattern.
+Prices change; invoices and profit must not.
 
-**Why both `products.stock` and `stock_movements`?**
-Ledger gives audit and reconciliation; the column gives O(1) reads. Integrity check: `stock = SUM(delta)`.
+**Why both products.stock and stock_movements?**
+The ledger gives audit and reconciliation; the column gives O(1) reads. Invariant `stock = SUM(delta)` is tested.
 
-**Why is money a float here? Is that a bug?**
-It's a known shortcut: rounding to 2dp at the edge. Production should store integer minor units (paise) to avoid binary float drift.
+**How is auth done, and what are its weaknesses?**
+bcrypt-hashed passwords, JWT signed with a secret the server refuses to boot without in production, role checks as middleware on each route. Weaknesses I know about: token in localStorage (XSS), invoice link uses a query-string token, no login rate limiting, no refresh or revocation. Fixes: httpOnly cookies, short-lived signed download URLs, `express-rate-limit`, refresh tokens.
 
-**What's missing for production?**
-Auth/RBAC, input schema validation (zod), pagination on sales, backups, rate limiting, soft-delete for products, returns/refunds, GST handling.
+**Why do login errors look the same for wrong user and wrong password?**
+To avoid user enumeration. The service also runs a bcrypt compare on a dummy hash when the user does not exist, so timing does not reveal it either.
 
-**Time complexity of the dashboard?**
-Aggregations are O(n) over sales in range; `idx_sales_date` bounds the trend query. At scale: pre-aggregate daily rollups.
+**Why routes / services / db?**
+Routes translate HTTP to function calls and validate input; services own business rules and transactions and are testable without HTTP; the DB layer can be swapped. Moving to Postgres touches `db/` and the service SQL placeholders, not routes or the UI.
 
-**How would you add purchase orders?**
-`suppliers`, `purchase_orders`, `po_items`; receiving a PO runs one transaction that inserts `stock_movements(reason='restock', ref=po_no)` and increments `products.stock`, same pattern as checkout.
+**What would you do next?**
+Postgres with migrations, httpOnly cookie sessions, rate limiting, returns/refunds, purchase orders, multi-shop with `shop_id` on every table.

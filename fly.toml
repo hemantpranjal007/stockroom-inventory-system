@@ -7,6 +7,8 @@ primary_region = "bom"
   PORT = "4000"
   DB_PATH = "/data/inventory.db"
 
+# Required secrets:  fly secrets set JWT_SECRET=$(openssl rand -hex 32) ADMIN_PASSWORD=<strong>
+
 [mounts]
   source = "inv_data"
   destination = "/data"
