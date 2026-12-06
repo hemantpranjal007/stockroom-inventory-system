@@ -51,4 +51,15 @@ export const S = {
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   }),
   dashboard: z.object({ days: int.min(1).max(90).default(14) }),
+  // One row from a CSV/XLSX product import. cost and price arrive as rupees (decimal string or number)
+  // and are converted to integer paise by the import service before hitting the DB.
+  importRow: z.object({
+    sku: z.string().trim().min(1).max(40),
+    name: z.string().trim().min(1).max(120),
+    category: z.string().trim().min(1).max(60).default("General"),
+    cost: z.coerce.number().finite().min(0),
+    price: z.coerce.number().finite().min(0),
+    stock: z.coerce.number().int().min(0).max(1_000_000).default(0),
+    reorder_level: z.coerce.number().int().min(0).max(1_000_000).default(5),
+  }),
 };
