@@ -1,4 +1,5 @@
 import { Router } from "express";
+import multer from "multer";
 import { validate as v } from "../middleware/validate.js";
 import { authenticate, authenticateViaQueryOrHeader, requireRole } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rateLimit.js";
@@ -7,7 +8,9 @@ import * as auth from "../services/auth.service.js";
 import * as products from "../services/products.service.js";
 import * as sales from "../services/sales.service.js";
 import * as dash from "../services/dashboard.service.js";
+import { importProducts } from "../services/import.service.js";
 import { streamInvoice } from "../services/invoice.service.js";
+import { badRequest } from "../utils/errors.js";
 
 // Every service call below is now async (Postgres). A plain `try { fn() } catch` does NOT see a
 // rejected promise — only a synchronous throw — so this wrapper awaits the handler and routes a
@@ -16,6 +19,16 @@ import { streamInvoice } from "../services/invoice.service.js";
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const admin = requireRole("admin");
 const r = Router();
+
+// multer: memory storage, 5 MB limit, CSV/XLSX only
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ok = /\.(csv|xlsx|xls)$/i.test(file.originalname);
+    cb(ok ? null : new Error("Only .csv and .xlsx files are accepted"), ok);
+  },
+});
 
 // ---- public ----
 const authLimit = rateLimit({ windowMs: 60_000, max: 10 });
@@ -43,6 +56,16 @@ r.post("/shop/invite/rotate", admin, h(async (q, res) => res.json(await auth.rot
 r.get("/products", v({ query: S.productSearch }), h(async (q, res) => res.json(await products.list(q.user.shopId, q.valid.query.q))));
 r.get("/low-stock", h(async (q, res) => res.json(await products.lowStock(q.user.shopId))));
 r.post("/products", admin, v({ body: S.productCreate }), h(async (q, res) => res.status(201).json(await products.create(q.user.shopId, q.valid.body, q.user.id))));
+r.post("/products/import", admin, (req, res, next) => {
+  upload.single("file")(req, res, (err) => {
+    if (err) return next(badRequest(err.message));
+    next();
+  });
+}, h(async (req, res) => {
+  if (!req.file) throw badRequest("No file attached. Send the file as form-data with field name 'file'.");
+  const result = await importProducts(req.user.shopId, req.file.buffer, req.file.originalname, req.user.id);
+  res.status(200).json(result);
+}));
 r.put("/products/:id", admin, v({ params: S.idParam, body: S.productUpdate }), h(async (q, res) => res.json(await products.update(q.user.shopId, q.valid.params.id, q.valid.body))));
 r.delete("/products/:id", admin, v({ params: S.idParam }), h(async (q, res) => { await products.remove(q.user.shopId, q.valid.params.id); res.json({ ok: true }); }));
 r.post("/products/:id/stock", admin, v({ params: S.idParam, body: S.stockAdjust }),

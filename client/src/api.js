@@ -59,6 +59,24 @@ export const api = {
   sales: (params = {}) => request("GET", `/api/sales${qs(params)}`),
   dashboard: (days = 14) => request("GET", `/api/dashboard${qs({ days })}`),
   invoiceUrl: (id) => toUrl(`/api/sales/${id}/invoice?token=${encodeURIComponent(auth.token || "")}`),
+  // Multipart upload — cannot reuse request() since that sets Content-Type:application/json.
+  // Let the browser/fetch set its own multipart boundary by omitting Content-Type entirely.
+  importProducts: async (file) => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch(toUrl("/api/products/import"), {
+      method: "POST",
+      headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {},
+      body: form,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      if (data === null && res.status >= 500)
+        throw new ApiError("Cannot reach the API server.", res.status);
+      throw new ApiError(data?.error || res.statusText, res.status, data?.details);
+    }
+    return data;
+  },
 };
 
 // ---- money helpers ----

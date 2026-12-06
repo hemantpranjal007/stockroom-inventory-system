@@ -6,10 +6,11 @@ import Products from "./pages/Products.jsx";
 import Billing from "./pages/Billing.jsx";
 import Sales from "./pages/Sales.jsx";
 import Team from "./pages/Team.jsx";
+import Import from "./pages/Import.jsx";
 import AppBackdrop from "./components/AppBackdrop.jsx";
 import CommandPalette from "./components/CommandPalette.jsx";
 
-const ICON = { Dashboard: "\u25E7", Products: "\u25A4", Billing: "\u25C9", Sales: "\u2261", Team: "\u25CE" };
+const ICON = { Dashboard: "\u25E7", Products: "\u25A4", Billing: "\u25C9", Sales: "\u2261", Team: "\u25CE", Import: "\u2191" };
 const TABS = ["Dashboard", "Products", "Billing", "Sales"];
 
 export default function App() {
@@ -38,7 +39,7 @@ export default function App() {
   if (!user) return <Login onLogin={(u) => { setUser(u); api.me().then((m) => { setUser(m); setShop(m.shop); }); }} />;
 
   const isAdmin = user.role === "admin";
-  const tabs = isAdmin ? [...TABS, "Team"] : TABS;
+  const tabs = isAdmin ? [...TABS, "Team", "Import"] : TABS;
   return (
     <div className={"shell" + (bg ? " has-bg" : "")}>
       <AppBackdrop enabled={bg} />
@@ -79,6 +80,7 @@ export default function App() {
         {tab === "Billing" && <Billing tick={tick} refresh={refresh} />}
         {tab === "Sales" && <Sales tick={tick} />}
         {tab === "Team" && isAdmin && shop && <Team user={user} shop={shop} onShopChange={setShop} />}
+        {tab === "Import" && isAdmin && <Import refresh={refresh} />}
       </main>
     </div>
   );
