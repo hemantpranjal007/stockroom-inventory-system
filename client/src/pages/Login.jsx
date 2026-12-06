@@ -48,11 +48,6 @@ export default function Login({ onLogin }) {
     } finally { setBusy(false); }
   };
 
-  const demo = async (u, p) => {
-    setErr(""); setBusy(true);
-    try { const r = await api.login(u, p); auth.token = r.token; onLogin(r.user); }
-    catch (x) { setErr(x.message); } finally { setBusy(false); }
-  };
 
   return (
     <div className="login">
@@ -119,15 +114,6 @@ export default function Login({ onLogin }) {
             {busy ? "Please wait\u2026" : signup ? "Create account" : "Sign in"}
           </button>
 
-          {!signup && (
-            <div className="demo">
-              <span className="muted sm">Demo accounts</span>
-              <div className="row gap">
-                <button type="button" onClick={() => demo("admin", "admin12345")} disabled={busy}>Admin</button>
-                <button type="button" onClick={() => demo("staff", "staff12345")} disabled={busy}>Staff</button>
-              </div>
-            </div>
-          )}
         </form>
         <p className="login-foot muted sm">Private workspaces · Role-based access · Encrypted passwords</p>
       </div>
