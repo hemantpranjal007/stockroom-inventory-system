@@ -60,7 +60,7 @@ export default function Team({ user, shop, onShopChange }) {
               <tr key={m.id}>
                 <td><span className="av">{m.username[0].toUpperCase()}</span>{m.username}{m.id === user.id && <span className="muted sm"> (you)</span>}</td>
                 <td><span className={"chip " + m.role}>{m.role}</span></td>
-                <td className="muted">{new Date(m.created_at + "Z").toLocaleDateString("en-IN")}</td>
+                <td className="muted">{new Date(m.created_at).toLocaleDateString("en-IN")}</td>
               </tr>
             ))}
           </tbody>

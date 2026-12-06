@@ -1,28 +1,51 @@
-import Database from "better-sqlite3";
-import fs from "fs";
-import path from "path";
+import pg from "pg";
 import { config } from "../config/index.js";
 import { SCHEMA } from "./schema.js";
 
-if (config.dbPath !== ":memory:") fs.mkdirSync(path.dirname(path.resolve(config.dbPath)), { recursive: true });
+const { Pool } = pg;
 
-const db = new Database(config.dbPath);
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
+// Serverless-friendly pool: each Lambda-style invocation holds few/short-lived connections. Neon's own
+// pooled endpoint (the connection string you get from Neon's "Pooled connection" tab) handles the rest,
+// so keep this pool small rather than relying on it alone to manage concurrency.
+export const pool = new Pool({
+  connectionString: config.databaseUrl,
+  ssl: config.pgSsl ? { rejectUnauthorized: false } : false,
+  max: config.env === "production" ? 3 : 10,
+  idleTimeoutMillis: 30_000,
+});
 
-// CREATE TABLE IF NOT EXISTS never alters an existing table, so an older database would pass startup
-// and then fail on the first query. Detect that up front and say exactly what to do.
-const hasTable = (t) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
-const columns = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
-for (const t of ["users", "products", "sales", "stock_movements"]) {
-  if (hasTable(t) && !columns(t).includes("shop_id")) {
-    db.close();
-    throw new Error(
-      `Database "${config.dbPath}" uses an older schema (table "${t}" has no shop_id). ` +
-      `Delete the database files and restart:  Remove-Item server\\inventory.db*  then  npm run seed`
-    );
+export const query = (text, params) => pool.query(text, params);
+
+// Transactional unit of work. Pass a callback that receives a CLIENT (not the pool) and use that same
+// client for every query inside — querying the pool directly inside a transaction would run on a
+// DIFFERENT connection and escape the transaction silently.
+export const withTransaction = async (fn) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
   }
-}
+};
 
-db.exec(SCHEMA);
-export default db;
+// Postgres unique_violation / check_violation codes, used by services and the error handler to turn a
+// constraint failure into a clean 4xx instead of a raw 500.
+export const PG_UNIQUE_VIOLATION = "23505";
+export const PG_CHECK_VIOLATION = "23514";
+
+// Run once per cold start (or once locally), cached so concurrent requests during a cold start don't
+// race to run DDL twice. `CREATE TABLE IF NOT EXISTS` is itself idempotent, but this still avoids N
+// parallel DDL round-trips on the very first request after a deploy.
+let readyPromise = null;
+export const ready = () => {
+  if (!readyPromise) {
+    readyPromise = pool.query(SCHEMA).catch((e) => { readyPromise = null; throw e; });
+  }
+  return readyPromise;
+};

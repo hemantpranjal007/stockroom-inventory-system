@@ -9,46 +9,50 @@ import * as sales from "../services/sales.service.js";
 import * as dash from "../services/dashboard.service.js";
 import { streamInvoice } from "../services/invoice.service.js";
 
-const h = (fn) => (req, res, next) => { try { fn(req, res, next); } catch (e) { next(e); } };
+// Every service call below is now async (Postgres). A plain `try { fn() } catch` does NOT see a
+// rejected promise — only a synchronous throw — so this wrapper awaits the handler and routes a
+// rejection to `next(e)` itself. Getting this wrong would mean every error silently hangs the request
+// instead of returning a response.
+const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const admin = requireRole("admin");
 const r = Router();
 
 // ---- public ----
 const authLimit = rateLimit({ windowMs: 60_000, max: 10 });
 r.get("/healthz", h((_q, res) => res.json({ ok: true })));
-r.post("/auth/signup", authLimit, v({ body: S.signup }), h((q, res) => res.status(201).json(auth.signup(q.valid.body))));
-r.post("/auth/login", authLimit, v({ body: S.login }), h((q, res) => res.json(auth.login(q.valid.body.username, q.valid.body.password))));
+r.post("/auth/signup", authLimit, v({ body: S.signup }), h(async (q, res) => res.status(201).json(await auth.signup(q.valid.body))));
+r.post("/auth/login", authLimit, v({ body: S.login }), h(async (q, res) => res.json(await auth.login(q.valid.body.username, q.valid.body.password))));
 
 // ---- everything below needs a valid token; req.user.shopId scopes every query ----
 r.use(authenticate);
-r.get("/auth/me", h((q, res) => res.json({ ...q.user, shop: auth.getShop(q.user.shopId, q.user.role === "admin") })));
+r.get("/auth/me", h(async (q, res) => res.json({ ...q.user, shop: await auth.getShop(q.user.shopId, q.user.role === "admin") })));
 
 // team (admin): list members, add one, rotate the invite code
-r.get("/users", admin, h((q, res) => res.json(auth.listUsers(q.user.shopId))));
-r.post("/users", admin, v({ body: S.createUser }), h((q, res) => res.status(201).json(auth.createUser(q.user.shopId, q.valid.body))));
-r.post("/shop/invite/rotate", admin, h((q, res) => res.json(auth.rotateInviteCode(q.user.shopId))));
+r.get("/users", admin, h(async (q, res) => res.json(await auth.listUsers(q.user.shopId))));
+r.post("/users", admin, v({ body: S.createUser }), h(async (q, res) => res.status(201).json(await auth.createUser(q.user.shopId, q.valid.body))));
+r.post("/shop/invite/rotate", admin, h(async (q, res) => res.json(await auth.rotateInviteCode(q.user.shopId))));
 
 // products: staff read, admin write
-r.get("/products", v({ query: S.productSearch }), h((q, res) => res.json(products.list(q.user.shopId, q.valid.query.q))));
-r.get("/low-stock", h((q, res) => res.json(products.lowStock(q.user.shopId))));
-r.post("/products", admin, v({ body: S.productCreate }), h((q, res) => res.status(201).json(products.create(q.user.shopId, q.valid.body, q.user.id))));
-r.put("/products/:id", admin, v({ params: S.idParam, body: S.productUpdate }), h((q, res) => res.json(products.update(q.user.shopId, q.valid.params.id, q.valid.body))));
-r.delete("/products/:id", admin, v({ params: S.idParam }), h((q, res) => { products.remove(q.user.shopId, q.valid.params.id); res.json({ ok: true }); }));
+r.get("/products", v({ query: S.productSearch }), h(async (q, res) => res.json(await products.list(q.user.shopId, q.valid.query.q))));
+r.get("/low-stock", h(async (q, res) => res.json(await products.lowStock(q.user.shopId))));
+r.post("/products", admin, v({ body: S.productCreate }), h(async (q, res) => res.status(201).json(await products.create(q.user.shopId, q.valid.body, q.user.id))));
+r.put("/products/:id", admin, v({ params: S.idParam, body: S.productUpdate }), h(async (q, res) => res.json(await products.update(q.user.shopId, q.valid.params.id, q.valid.body))));
+r.delete("/products/:id", admin, v({ params: S.idParam }), h(async (q, res) => { await products.remove(q.user.shopId, q.valid.params.id); res.json({ ok: true }); }));
 r.post("/products/:id/stock", admin, v({ params: S.idParam, body: S.stockAdjust }),
-  h((q, res) => res.json(products.adjustStock(q.user.shopId, q.valid.params.id, q.valid.body.delta, q.valid.body.reason, q.user.id))));
-r.get("/products/:id/movements", v({ params: S.idParam }), h((q, res) => res.json(products.movements(q.user.shopId, q.valid.params.id))));
+  h(async (q, res) => res.json(await products.adjustStock(q.user.shopId, q.valid.params.id, q.valid.body.delta, q.valid.body.reason, q.user.id))));
+r.get("/products/:id/movements", v({ params: S.idParam }), h(async (q, res) => res.json(await products.movements(q.user.shopId, q.valid.params.id))));
 
 // sales: staff and admin
-r.post("/sales", v({ body: S.saleCreate }), h((q, res) => {
-  const { sale, replay } = sales.create(q.user.shopId, q.valid.body, q.user.id);
+r.post("/sales", v({ body: S.saleCreate }), h(async (q, res) => {
+  const { sale, replay } = await sales.create(q.user.shopId, q.valid.body, q.user.id);
   res.status(replay ? 200 : 201).json(sale);
 }));
-r.get("/sales", v({ query: S.saleList }), h((q, res) => res.json(sales.list(q.user.shopId, q.valid.query))));
-r.get("/sales/:id", v({ params: S.idParam }), h((q, res) => res.json(sales.get(q.user.shopId, q.valid.params.id))));
-r.get("/sales/:id/invoice", v({ params: S.idParam }), h((q, res) => {
-  streamInvoice(sales.get(q.user.shopId, q.valid.params.id), res, auth.getShop(q.user.shopId, false).name);
+r.get("/sales", v({ query: S.saleList }), h(async (q, res) => res.json(await sales.list(q.user.shopId, q.valid.query))));
+r.get("/sales/:id", v({ params: S.idParam }), h(async (q, res) => res.json(await sales.get(q.user.shopId, q.valid.params.id))));
+r.get("/sales/:id/invoice", v({ params: S.idParam }), h(async (q, res) => {
+  streamInvoice(await sales.get(q.user.shopId, q.valid.params.id), res, (await auth.getShop(q.user.shopId, false)).name);
 }));
 
-r.get("/dashboard", v({ query: S.dashboard }), h((q, res) => res.json(dash.summary(q.user.shopId, q.valid.query.days))));
+r.get("/dashboard", v({ query: S.dashboard }), h(async (q, res) => res.json(await dash.summary(q.user.shopId, q.valid.query.days))));
 
 export default r;

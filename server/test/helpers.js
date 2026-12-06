@@ -1,9 +1,17 @@
 import request from "supertest";
-import { app, db } from "../src/app.js";
+import app from "../src/app.js";
+import { pool, ready } from "../src/db/index.js";
 
-export { app, db };
-export const reset = () =>
-  db.exec("DELETE FROM sale_items; DELETE FROM sales; DELETE FROM stock_movements; DELETE FROM products; DELETE FROM users; DELETE FROM shops;");
+export { app, pool };
+export const reset = async () => {
+  await ready();
+  await pool.query("DELETE FROM sale_items");
+  await pool.query("DELETE FROM sales");
+  await pool.query("DELETE FROM stock_movements");
+  await pool.query("DELETE FROM products");
+  await pool.query("DELETE FROM users");
+  await pool.query("DELETE FROM shops");
+};
 
 const wrap = (t) => ({
   token: t,
@@ -35,5 +43,8 @@ export const mk = async (api, o = {}) =>
     sku: `S${++n}`, name: "Widget", cost_paise: 6000, price_paise: 10000, stock: 10, reorder_level: 3, ...o,
   })).body;
 
-export const stockOf = (id) => db.prepare("SELECT stock FROM products WHERE id=?").get(id).stock;
-export const count = (t) => db.prepare(`SELECT COUNT(*) c FROM ${t}`).get().c;
+// Both now async (real Postgres, no more synchronous better-sqlite3 .get()). Every call site across
+// the 5 test files that does `stockOf(id)` or `count("table")` needs an `await` added -- see the
+// accounting in the chat reply for exactly how many that is per file.
+export const stockOf = async (id) => (await pool.query("SELECT stock FROM products WHERE id=$1", [id])).rows[0].stock;
+export const count = async (t) => Number((await pool.query(`SELECT COUNT(*) c FROM ${t}`)).rows[0].c);

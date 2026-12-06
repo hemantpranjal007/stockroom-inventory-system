@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { db, reset, makeUsers, mk, stockOf } from "./helpers.js";
+import { pool, reset, makeUsers, mk, stockOf } from "./helpers.js";
 
 let api;
-beforeEach(async () => { reset(); const u = await makeUsers(); api = u.as(u.admin); });
+beforeEach(async () => { await reset(); const u = await makeUsers(); api = u.as(u.admin); });
 
 describe("products", () => {
   it("creates a product and logs opening stock", async () => {
     const p = await mk(api, { stock: 7 });
     expect(p.id).toBeTruthy();
-    expect(db.prepare("SELECT delta,reason FROM stock_movements WHERE product_id=?").get(p.id)).toEqual({ delta: 7, reason: "opening" });
+    expect((await pool.query("SELECT delta,reason FROM stock_movements WHERE product_id=$1", [p.id])).rows[0]).toEqual({ delta: 7, reason: "opening" });
   });
   it("duplicate SKU -> 409", async () => {
     await mk(api, { sku: "DUP" });
@@ -45,14 +45,14 @@ describe("stock adjustment", () => {
     const p = await mk(api, { stock: 5 });
     await api.post(`/api/products/${p.id}/stock`, { delta: 5 });
     await api.post(`/api/products/${p.id}/stock`, { delta: -3 });
-    expect(stockOf(p.id)).toBe(7);
+    expect(await stockOf(p.id)).toBe(7);
     expect((await api.get(`/api/products/${p.id}/movements`)).body).toHaveLength(3);
   });
   it("never goes negative", async () => {
     const p = await mk(api, { stock: 2 });
     const r = await api.post(`/api/products/${p.id}/stock`, { delta: -3 });
     expect(r.status).toBe(400);
-    expect(stockOf(p.id)).toBe(2);
+    expect(await stockOf(p.id)).toBe(2);
   });
   it("rejects zero and non-numeric delta", async () => {
     const p = await mk(api);
@@ -66,8 +66,8 @@ describe("stock adjustment", () => {
     await api.post(`/api/products/${p.id}/stock`, { delta: 4 });
     await api.post("/api/sales", { items: [{ product_id: p.id, qty: 3 }] });
     await api.post(`/api/products/${p.id}/stock`, { delta: -2 });
-    const sum = db.prepare("SELECT SUM(delta) s FROM stock_movements WHERE product_id=?").get(p.id).s;
-    expect(stockOf(p.id)).toBe(sum);
+    const sum = Number((await pool.query("SELECT SUM(delta) s FROM stock_movements WHERE product_id=$1", [p.id])).rows[0].s);
+    expect(await stockOf(p.id)).toBe(sum);
   });
 });
 
