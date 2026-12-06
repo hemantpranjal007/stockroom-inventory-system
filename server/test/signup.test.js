@@ -27,12 +27,16 @@ describe("signup: new workspace", () => {
     expect(me.status).toBe(200);
     expect(me.body.role).toBe("admin");
   });
-  it("rejects short passwords, bad usernames, duplicates", async () => {
+  it("rejects short passwords, bad usernames, duplicates within same shop", async () => {
     expect((await signup({ username: "okname", password: "short" })).status).toBe(400);
     expect((await signup({ username: "a", password: "password123" })).status).toBe(400);
     expect((await signup({ username: "bad name!", password: "password123" })).status).toBe(400);
-    await signup({ username: "dupe", password: "password123" });
-    expect((await signup({ username: "dupe", password: "password123" })).status).toBe(409);
+    // Duplicate username within the SAME shop (via invite code) must be rejected.
+    const owner = await signup({ username: "dupe", password: "password123" });
+    const code = (await request(app).get("/api/auth/me").set("Authorization", `Bearer ${owner.body.token}`)).body.shop.invite_code;
+    expect((await signup({ username: "dupe", password: "password123", inviteCode: code })).status).toBe(409);
+    // The same username in a different shop (new signup) is allowed — uniqueness is per shop.
+    expect((await signup({ username: "dupe", password: "password123" })).status).toBe(201);
   });
   it("stores a bcrypt hash, not the password", async () => {
     await signup({ username: "hashed", password: "longenough1" });

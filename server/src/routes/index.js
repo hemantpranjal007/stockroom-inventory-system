@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validate as v } from "../middleware/validate.js";
-import { authenticate, requireRole } from "../middleware/auth.js";
+import { authenticate, authenticateViaQueryOrHeader, requireRole } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { S } from "./schemas.js";
 import * as auth from "../services/auth.service.js";
@@ -22,6 +22,13 @@ const authLimit = rateLimit({ windowMs: 60_000, max: 10 });
 r.get("/healthz", h((_q, res) => res.json({ ok: true })));
 r.post("/auth/signup", authLimit, v({ body: S.signup }), h(async (q, res) => res.status(201).json(await auth.signup(q.valid.body))));
 r.post("/auth/login", authLimit, v({ body: S.login }), h(async (q, res) => res.json(await auth.login(q.valid.body.username, q.valid.body.password))));
+
+// Invoice PDF: registered before the authenticate middleware so it can use its own middleware that
+// also accepts a ?token= query parameter (needed for "open in new tab" browser links). All other
+// routes use header-only authentication via the r.use(authenticate) below.
+r.get("/sales/:id/invoice", authenticateViaQueryOrHeader, v({ params: S.idParam }), h(async (q, res) => {
+  streamInvoice(await sales.get(q.user.shopId, q.valid.params.id), res, (await auth.getShop(q.user.shopId, false)).name);
+}));
 
 // ---- everything below needs a valid token; req.user.shopId scopes every query ----
 r.use(authenticate);
@@ -49,9 +56,6 @@ r.post("/sales", v({ body: S.saleCreate }), h(async (q, res) => {
 }));
 r.get("/sales", v({ query: S.saleList }), h(async (q, res) => res.json(await sales.list(q.user.shopId, q.valid.query))));
 r.get("/sales/:id", v({ params: S.idParam }), h(async (q, res) => res.json(await sales.get(q.user.shopId, q.valid.params.id))));
-r.get("/sales/:id/invoice", v({ params: S.idParam }), h(async (q, res) => {
-  streamInvoice(await sales.get(q.user.shopId, q.valid.params.id), res, (await auth.getShop(q.user.shopId, false)).name);
-}));
 
 r.get("/dashboard", v({ query: S.dashboard }), h(async (q, res) => res.json(await dash.summary(q.user.shopId, q.valid.query.days))));
 

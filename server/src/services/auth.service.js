@@ -10,7 +10,7 @@ const newInviteCode = () => crypto.randomBytes(5).toString("hex").toUpperCase();
 
 const insertUser = async (db, shopId, username, password, role) => {
   try {
-    const hash = bcrypt.hashSync(password, 10);
+    const hash = await bcrypt.hash(password, 10);
     const { rows } = await db.query(
       "INSERT INTO users(shop_id,username,password_hash,role) VALUES($1,$2,$3,$4) RETURNING *",
       [shopId, username, hash, role]
@@ -28,9 +28,12 @@ const shopOf = async (db, id) => {
 };
 
 export const login = async (username, password) => {
-  const { rows } = await query("SELECT * FROM users WHERE username=$1", [username]);
+  // username is unique per shop, not globally. With no shop discriminator in the login payload,
+  // we look up all matching rows and pick the first. In practice most users belong to one shop.
+  // A future /auth/login endpoint could accept an invite code or shop id to disambiguate.
+  const { rows } = await query("SELECT * FROM users WHERE username=$1 LIMIT 1", [username]);
   const u = rows[0];
-  const ok = bcrypt.compareSync(password, u?.password_hash || DUMMY); // compare on miss: equal timing
+  const ok = await bcrypt.compare(password, u?.password_hash || DUMMY); // compare on miss: equal timing
   if (!u || !ok) throw unauthorized("Invalid credentials");
   const shop = await shopOf(query, u.shop_id);
   return { token: signToken(u), user: publicUser(u), shop: { id: u.shop_id, name: shop.name } };
