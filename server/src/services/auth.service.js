@@ -27,13 +27,29 @@ const shopOf = async (queryFn, id) => {
   return rows[0];
 };
 
-export const login = async (username, password) => {
-  // username is unique per shop, not globally. With no shop discriminator in the login payload,
-  // we look up all matching rows and pick the first. In practice most users belong to one shop.
-  // A future /auth/login endpoint could accept an invite code or shop id to disambiguate.
-  const { rows } = await query("SELECT * FROM users WHERE username=$1 LIMIT 1", [username]);
+export const login = async (username, password, shopId) => {
+  // Fetch ALL rows matching this username (not just one). With per-shop uniqueness there can be
+  // multiple — one per shop that has a user with that name.
+  const { rows } = await query(
+    "SELECT * FROM users WHERE username=$1" + (shopId != null ? " AND shop_id=$2" : ""),
+    shopId != null ? [username, shopId] : [username]
+  );
+
+  // ── Ambiguous: multiple shops share this username and no shopId was given ──────────────────
+  // Return enough for the client to show a shop-picker without leaking any credential data.
+  if (rows.length > 1) {
+    const shopIds = rows.map((r) => r.shop_id);
+    const { rows: shops } = await query(
+      `SELECT id, name FROM shops WHERE id = ANY($1)`,
+      [shopIds]
+    );
+    // Signal ambiguity as a special value; the route turns this into HTTP 300.
+    return { ambiguous: true, shops: shops.map((s) => ({ id: s.id, name: s.name })) };
+  }
+
   const u = rows[0];
-  const ok = await bcrypt.compare(password, u?.password_hash || DUMMY); // compare on miss: equal timing
+  // Always run bcrypt even when no row was found — equal-time response prevents user enumeration.
+  const ok = await bcrypt.compare(password, u?.password_hash || DUMMY);
   if (!u || !ok) throw unauthorized("Invalid credentials");
   const shop = await shopOf(query, u.shop_id);
   return { token: signToken(u), user: publicUser(u), shop: { id: u.shop_id, name: shop.name } };

@@ -25,13 +25,16 @@ export default function Login({ onLogin }) {
   const [show, setShow] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // Disambiguation state: set when server returns ambiguous=true
+  const [ambiguousShops, setAmbiguousShops] = useState(null); // [{id, name}] | null
+  const [pickedShopId, setPickedShopId] = useState(null);
 
   const signup = mode === "signup";
   const score = useMemo(() => strength(password), [password]);
   const mismatch = signup && confirm && confirm !== password;
   const valid = username.trim() && password && (!signup || (password.length >= 8 && confirm === password && (!joinMode || inviteCode.trim().length >= 6)));
 
-  const switchMode = (m) => { setMode(m); setErr(""); setP(""); setC(""); setJoin(false); setCode(""); };
+  const switchMode = (m) => { setMode(m); setErr(""); setP(""); setC(""); setJoin(false); setCode(""); setAmbiguousShops(null); setPickedShopId(null); };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -40,14 +43,38 @@ export default function Login({ onLogin }) {
     try {
       const r = await (signup
         ? api.signup({ username: username.trim(), password, ...(joinMode ? { inviteCode: inviteCode.trim() } : shopName.trim() ? { shopName: shopName.trim() } : {}) })
-        : api.login(username.trim(), password));
+        : api.login(username.trim(), password, pickedShopId ?? undefined));
+      // Server returned an ambiguous response — multiple shops share this username.
+      // Show a shop-picker; the user will click one and the form will resubmit automatically.
+      if (r.ambiguous) {
+        setAmbiguousShops(r.shops);
+        setPickedShopId(null);
+        return;
+      }
       auth.token = r.token;
       onLogin(r.user);
     } catch (x) {
       setErr(x.status === 429 ? "Too many attempts. Wait a minute and try again." : x.message);
+      setAmbiguousShops(null);
+      setPickedShopId(null);
     } finally { setBusy(false); }
   };
 
+  // When the user picks a shop, store it and immediately resubmit.
+  const pickShop = async (shopId) => {
+    setPickedShopId(shopId);
+    setAmbiguousShops(null);
+    setErr(""); setBusy(true);
+    try {
+      const r = await api.login(username.trim(), password, shopId);
+      if (r.ambiguous) { setErr("Unexpected server response. Please try again."); return; }
+      auth.token = r.token;
+      onLogin(r.user);
+    } catch (x) {
+      setErr(x.status === 429 ? "Too many attempts. Wait a minute and try again." : x.message);
+      setPickedShopId(null);
+    } finally { setBusy(false); }
+  };
 
   return (
     <div className="login">
@@ -67,7 +94,7 @@ export default function Login({ onLogin }) {
           </div>
 
           <label>Username
-            <input autoFocus value={username} onChange={(e) => setU(e.target.value)} autoComplete="username" />
+            <input autoFocus value={username} onChange={(e) => { setU(e.target.value); setAmbiguousShops(null); setPickedShopId(null); }} autoComplete="username" />
           </label>
 
           <label>Password
@@ -109,11 +136,28 @@ export default function Login({ onLogin }) {
             </>
           )}
 
-          {err && <p className="error" role="alert">{err}</p>}
-          <button className="primary full lg" disabled={!valid || busy}>
-            {busy ? "Please wait\u2026" : signup ? "Create account" : "Sign in"}
-          </button>
+          {/* Shop picker — shown when the same username exists in multiple workspaces */}
+          {!signup && ambiguousShops && (
+            <div className="shop-picker" role="group" aria-label="Choose your workspace">
+              <p className="muted sm" style={{ margin: "0 0 8px" }}>
+                Multiple workspaces share this username. Which one is yours?
+              </p>
+              {ambiguousShops.map((s) => (
+                <button key={s.id} type="button" className="shop-pick-btn" disabled={busy} onClick={() => pickShop(s.id)}>
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          )}
 
+          {err && <p className="error" role="alert">{err}</p>}
+
+          {/* Hide the main submit button while the shop picker is active so the UX is unambiguous */}
+          {!ambiguousShops && (
+            <button className="primary full lg" disabled={!valid || busy}>
+              {busy ? "Please wait\u2026" : signup ? "Create account" : "Sign in"}
+            </button>
+          )}
         </form>
         <p className="login-foot muted sm">Private workspaces · Role-based access · Encrypted passwords</p>
       </div>
