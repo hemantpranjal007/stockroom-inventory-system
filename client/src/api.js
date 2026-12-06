@@ -12,8 +12,14 @@ export class ApiError extends Error {
   constructor(message, status, details) { super(message); this.status = status; this.details = details; }
 }
 
+// Split-deploy support: when the client is built and hosted separately from the API (e.g. client on
+// Vercel, API on Render/Fly), set VITE_API_URL to the API's origin at build time. Left empty, requests
+// stay relative — which is what the Vite dev proxy and the single-port Docker image both expect.
+const BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const toUrl = (path) => BASE + path;
+
 async function request(method, url, body) {
-  const res = await fetch(url, {
+  const res = await fetch(toUrl(url), {
     method,
     headers: { "Content-Type": "application/json", ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -52,7 +58,7 @@ export const api = {
   sell: (b) => request("POST", "/api/sales", b),
   sales: (params = {}) => request("GET", `/api/sales${qs(params)}`),
   dashboard: (days = 14) => request("GET", `/api/dashboard${qs({ days })}`),
-  invoiceUrl: (id) => `/api/sales/${id}/invoice?token=${encodeURIComponent(auth.token || "")}`,
+  invoiceUrl: (id) => toUrl(`/api/sales/${id}/invoice?token=${encodeURIComponent(auth.token || "")}`),
 };
 
 // ---- money helpers ----

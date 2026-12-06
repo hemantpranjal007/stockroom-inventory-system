@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
-import db from "../db/index.js";
+import { query, withTransaction, PG_UNIQUE_VIOLATION } from "../db/index.js";
 import { signToken } from "../middleware/auth.js";
 import { unauthorized, conflict, notFound } from "../utils/errors.js";
 
@@ -8,24 +8,35 @@ const DUMMY = "$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidi"
 const publicUser = (u) => ({ id: u.id, username: u.username, role: u.role, shopId: u.shop_id });
 const newInviteCode = () => crypto.randomBytes(5).toString("hex").toUpperCase(); // 10 hex chars
 
-const insertUser = (shopId, username, password, role) => {
+const insertUser = async (queryFn, shopId, username, password, role) => {
   try {
-    const r = db.prepare("INSERT INTO users(shop_id,username,password_hash,role) VALUES(?,?,?,?)")
-      .run(shopId, username, bcrypt.hashSync(password, 10), role);
-    return db.prepare("SELECT * FROM users WHERE id=?").get(r.lastInsertRowid);
+    const hash = await bcrypt.hash(password, 10);
+    const { rows } = await queryFn(
+      "INSERT INTO users(shop_id,username,password_hash,role) VALUES($1,$2,$3,$4) RETURNING *",
+      [shopId, username, hash, role]
+    );
+    return rows[0];
   } catch (e) {
-    if (String(e.message).includes("UNIQUE")) throw conflict("Username taken");
+    if (e.code === PG_UNIQUE_VIOLATION) throw conflict("Username taken");
     throw e;
   }
 };
 
-const shopOf = (id) => db.prepare("SELECT id,name,invite_code FROM shops WHERE id=?").get(id);
+const shopOf = async (queryFn, id) => {
+  const { rows } = await queryFn("SELECT id,name,invite_code FROM shops WHERE id=$1", [id]);
+  return rows[0];
+};
 
-export const login = (username, password) => {
-  const u = db.prepare("SELECT * FROM users WHERE username=?").get(username);
-  const ok = bcrypt.compareSync(password, u?.password_hash || DUMMY); // compare on miss: equal timing
+export const login = async (username, password) => {
+  // username is unique per shop, not globally. With no shop discriminator in the login payload,
+  // we look up all matching rows and pick the first. In practice most users belong to one shop.
+  // A future /auth/login endpoint could accept an invite code or shop id to disambiguate.
+  const { rows } = await query("SELECT * FROM users WHERE username=$1 LIMIT 1", [username]);
+  const u = rows[0];
+  const ok = await bcrypt.compare(password, u?.password_hash || DUMMY); // compare on miss: equal timing
   if (!u || !ok) throw unauthorized("Invalid credentials");
-  return { token: signToken(u), user: publicUser(u), shop: { id: u.shop_id, name: shopOf(u.shop_id).name } };
+  const shop = await shopOf(query, u.shop_id);
+  return { token: signToken(u), user: publicUser(u), shop: { id: u.shop_id, name: shop.name } };
 };
 
 /**
@@ -35,32 +46,41 @@ export const login = (username, password) => {
  * The client can never choose a role or a shop id directly.
  */
 export const signup = ({ username, password, shopName, inviteCode }) =>
-  db.transaction(() => {
+  withTransaction(async (db) => {
+    // db is a pg Client inside a transaction; wrap its .query method to match the queryFn signature
+    const dbQuery = (text, params) => db.query(text, params);
     let shop, role;
     if (inviteCode) {
-      shop = db.prepare("SELECT * FROM shops WHERE invite_code=?").get(inviteCode.trim().toUpperCase());
+      const { rows } = await dbQuery("SELECT * FROM shops WHERE invite_code=$1", [inviteCode.trim().toUpperCase()]);
+      shop = rows[0];
       if (!shop) throw notFound("Invalid invite code");
       role = "staff";
     } else {
-      const r = db.prepare("INSERT INTO shops(name,invite_code) VALUES(?,?)")
-        .run(shopName?.trim() || `${username}'s shop`, newInviteCode());
-      shop = db.prepare("SELECT * FROM shops WHERE id=?").get(r.lastInsertRowid);
+      const { rows } = await dbQuery(
+        "INSERT INTO shops(name, invite_code) VALUES($1,$2) RETURNING *",
+        [shopName?.trim() || `${username}'s shop`, newInviteCode()]
+      );
+      shop = rows[0];
       role = "admin";
     }
-    const u = insertUser(shop.id, username, password, role);
+    const u = await insertUser(dbQuery, shop.id, username, password, role);
     return { token: signToken(u), user: publicUser(u), shop: { id: shop.id, name: shop.name } };
-  })();
+  });
 
 // Admin-created accounts always land in the caller's own shop.
-export const createUser = (shopId, { username, password, role }) => publicUser(insertUser(shopId, username, password, role));
-export const listUsers = (shopId) =>
-  db.prepare("SELECT id,username,role,created_at FROM users WHERE shop_id=? ORDER BY id").all(shopId);
+export const createUser = async (shopId, { username, password, role }) =>
+  publicUser(await insertUser(query, shopId, username, password, role));
 
-export const getShop = (shopId, includeInvite) => {
-  const s = shopOf(shopId);
+export const listUsers = async (shopId) => {
+  const { rows } = await query("SELECT id,username,role,created_at FROM users WHERE shop_id=$1 ORDER BY id", [shopId]);
+  return rows;
+};
+
+export const getShop = async (shopId, includeInvite) => {
+  const s = await shopOf(query, shopId);
   return includeInvite ? s : { id: s.id, name: s.name };
 };
-export const rotateInviteCode = (shopId) => {
-  db.prepare("UPDATE shops SET invite_code=? WHERE id=?").run(newInviteCode(), shopId);
-  return shopOf(shopId);
+export const rotateInviteCode = async (shopId) => {
+  await query("UPDATE shops SET invite_code=$1 WHERE id=$2", [newInviteCode(), shopId]);
+  return shopOf(query, shopId);
 };

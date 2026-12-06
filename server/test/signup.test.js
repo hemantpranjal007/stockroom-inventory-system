@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import request from "supertest";
-import { app, db, reset, signup } from "./helpers.js";
+import { app, pool, reset, signup } from "./helpers.js";
 
 beforeEach(() => reset());
 
@@ -10,7 +10,7 @@ describe("signup: new workspace", () => {
     expect(r.status).toBe(201);
     expect(r.body.user.role).toBe("admin");
     expect(r.body.shop.name).toBe("Founder Mart");
-    expect(db.prepare("SELECT COUNT(*) c FROM shops").get().c).toBe(1);
+    expect(Number((await pool.query("SELECT COUNT(*) c FROM shops")).rows[0].c)).toBe(1);
   });
   it("every new signup gets its OWN shop, not the first user's", async () => {
     const a = await signup({ username: "first", password: "password123" });
@@ -27,16 +27,20 @@ describe("signup: new workspace", () => {
     expect(me.status).toBe(200);
     expect(me.body.role).toBe("admin");
   });
-  it("rejects short passwords, bad usernames, duplicates", async () => {
+  it("rejects short passwords, bad usernames, duplicates within same shop", async () => {
     expect((await signup({ username: "okname", password: "short" })).status).toBe(400);
     expect((await signup({ username: "a", password: "password123" })).status).toBe(400);
     expect((await signup({ username: "bad name!", password: "password123" })).status).toBe(400);
-    await signup({ username: "dupe", password: "password123" });
-    expect((await signup({ username: "dupe", password: "password123" })).status).toBe(409);
+    // Duplicate username within the SAME shop (via invite code) must be rejected.
+    const owner = await signup({ username: "dupe", password: "password123" });
+    const code = (await request(app).get("/api/auth/me").set("Authorization", `Bearer ${owner.body.token}`)).body.shop.invite_code;
+    expect((await signup({ username: "dupe", password: "password123", inviteCode: code })).status).toBe(409);
+    // The same username in a different shop (new signup) is allowed — uniqueness is per shop.
+    expect((await signup({ username: "dupe", password: "password123" })).status).toBe(201);
   });
   it("stores a bcrypt hash, not the password", async () => {
     await signup({ username: "hashed", password: "longenough1" });
-    const row = db.prepare("SELECT password_hash FROM users WHERE username='hashed'").get();
+    const row = (await pool.query("SELECT password_hash FROM users WHERE username='hashed'")).rows[0];
     expect(row.password_hash).not.toContain("longenough1");
     expect(row.password_hash).toMatch(/^\$2[aby]\$/);
   });

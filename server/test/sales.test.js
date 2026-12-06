@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { db, reset, makeUsers, mk, stockOf, count } from "./helpers.js";
+import { pool, reset, makeUsers, mk, stockOf, count } from "./helpers.js";
 
 let api;
-beforeEach(async () => { reset(); const u = await makeUsers(); api = u.as(u.staff); admin_ = u.as(u.admin); });
+beforeEach(async () => { await reset(); const u = await makeUsers(); api = u.as(u.staff); admin_ = u.as(u.admin); });
 let admin_;
 
 const sell = (items, extra = {}) => api.post("/api/sales", { items, ...extra });
@@ -16,9 +16,9 @@ describe("checkout", () => {
     expect(r.body.total_paise).toBe(35000);
     expect(r.body.profit_paise).toBe(8000 + 9000);
     expect(r.body.invoice_no).toMatch(/^INV-\d{4}-\d{5}$/);
-    expect(stockOf(a.id)).toBe(8);
-    expect(stockOf(b.id)).toBe(7);
-    expect(db.prepare("SELECT COUNT(*) c FROM stock_movements WHERE reason='sale'").get().c).toBe(2);
+    expect(await stockOf(a.id)).toBe(8);
+    expect(await stockOf(b.id)).toBe(7);
+    expect(Number((await pool.query("SELECT COUNT(*) c FROM stock_movements WHERE reason='sale'")).rows[0].c)).toBe(2);
   });
 
   it("rolls back EVERYTHING when one line is short", async () => {
@@ -27,17 +27,17 @@ describe("checkout", () => {
     const r = await sell([{ product_id: ok.id, qty: 5 }, { product_id: short.id, qty: 2 }]);
     expect(r.status).toBe(409);
     expect(r.body.details).toMatchObject({ product_id: short.id, available: 1, requested: 2 });
-    expect(stockOf(ok.id)).toBe(10);
-    expect(stockOf(short.id)).toBe(1);
-    expect(count("sales")).toBe(0);
-    expect(count("sale_items")).toBe(0);
+    expect(await stockOf(ok.id)).toBe(10);
+    expect(await stockOf(short.id)).toBe(1);
+    expect(await count("sales")).toBe(0);
+    expect(await count("sale_items")).toBe(0);
   });
 
   it("merges duplicate lines before the stock check", async () => {
     const p = await mk(admin_, { stock: 5 });
     const r = await sell([{ product_id: p.id, qty: 3 }, { product_id: p.id, qty: 3 }]);
     expect(r.status).toBe(409);
-    expect(stockOf(p.id)).toBe(5);
+    expect(await stockOf(p.id)).toBe(5);
   });
 
   it("validates cart: empty, bad qty, unknown product", async () => {
@@ -51,8 +51,8 @@ describe("checkout", () => {
     const p = await mk(admin_, { stock: 5 });
     const r = await sell([{ product_id: p.id, qty: 2 }, { product_id: 9999, qty: 1 }]);
     expect(r.status).toBe(404);
-    expect(stockOf(p.id)).toBe(5);
-    expect(count("sales")).toBe(0);
+    expect(await stockOf(p.id)).toBe(5);
+    expect(await count("sales")).toBe(0);
   });
 
   it("price snapshot survives later price edits", async () => {
@@ -70,12 +70,30 @@ describe("checkout", () => {
     for (let i = 0; i < 5; i++) codes.push((await sell([{ product_id: p.id, qty: 1 }])).status);
     expect(codes.filter((c) => c === 201)).toHaveLength(3);
     expect(codes.filter((c) => c === 409)).toHaveLength(2);
-    expect(stockOf(p.id)).toBe(0);
+    expect(await stockOf(p.id)).toBe(0);
   });
 
   it("DB CHECK is the backstop: a raw negative update is rejected", async () => {
     const p = await mk(admin_, { stock: 1 });
-    expect(() => db.prepare("UPDATE products SET stock = stock - 5 WHERE id=?").run(p.id)).toThrow(/CHECK/);
+    // Postgres reports this as a check_violation (code 23514), with lower-case message text --
+    // different from SQLite's "CHECK constraint failed", and a rejected promise, not a sync throw.
+    await expect(pool.query("UPDATE products SET stock = stock - 5 WHERE id=$1", [p.id]))
+      .rejects.toMatchObject({ code: "23514" });
+  });
+});
+
+describe("concurrent checkouts", () => {
+  it("two simultaneous checkouts in the same shop get distinct invoice numbers", async () => {
+    const p = await mk(admin_, { stock: 100 });
+    // Fire both checkouts at the same time (no await between them).
+    const [r1, r2] = await Promise.all([
+      sell([{ product_id: p.id, qty: 1 }]),
+      sell([{ product_id: p.id, qty: 1 }]),
+    ]);
+    expect(r1.status).toBe(201);
+    expect(r2.status).toBe(201);
+    expect(r1.body.invoice_no).not.toBe(r2.body.invoice_no);
+    expect(await stockOf(p.id)).toBe(98);
   });
 });
 
@@ -88,8 +106,8 @@ describe("idempotency", () => {
     expect(a.status).toBe(201);
     expect(b.status).toBe(200);
     expect(b.body.invoice_no).toBe(a.body.invoice_no);
-    expect(stockOf(p.id)).toBe(8);
-    expect(count("sales")).toBe(1);
+    expect(await stockOf(p.id)).toBe(8);
+    expect(await count("sales")).toBe(1);
   });
 });
 

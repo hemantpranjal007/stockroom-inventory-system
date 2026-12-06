@@ -3,7 +3,7 @@ import request from "supertest";
 import { app, reset, makeUsers, mk } from "./helpers.js";
 
 let u, admin, staff;
-beforeEach(async () => { reset(); u = await makeUsers(); admin = u.as(u.admin); staff = u.as(u.staff); });
+beforeEach(async () => { await reset(); u = await makeUsers(); admin = u.as(u.admin); staff = u.as(u.staff); });
 
 describe("authentication", () => {
   it("rejects requests with no token", async () => {

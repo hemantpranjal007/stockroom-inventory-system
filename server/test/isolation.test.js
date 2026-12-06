@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import request from "supertest";
-import { app, db, reset, makeShop, mk, stockOf, count } from "./helpers.js";
+import { app, pool, reset, makeShop, mk, stockOf, count } from "./helpers.js";
 
 let A, B, aProd, bProd;
 beforeEach(async () => {
-  reset();
+  await reset();
   A = await makeShop("alice");
   B = await makeShop("bob");
   aProd = await mk(A.admin, { sku: "SKU1", name: "Alice Widget", stock: 10 });
@@ -42,20 +42,20 @@ describe("tenant isolation: cross-tenant access by id is a 404, never a leak", (
     expect((await B.admin.del(`/api/products/${aProd.id}`)).status).toBe(404);
     expect((await B.admin.post(`/api/products/${aProd.id}/stock`, { delta: 100 })).status).toBe(404);
     expect((await B.admin.get(`/api/products/${aProd.id}/movements`)).status).toBe(404);
-    expect(stockOf(aProd.id)).toBe(10);
-    expect(db.prepare("SELECT name FROM products WHERE id=?").get(aProd.id).name).toBe("Alice Widget");
+    expect(await stockOf(aProd.id)).toBe(10);
+    expect((await pool.query("SELECT name FROM products WHERE id=$1", [aProd.id])).rows[0].name).toBe("Alice Widget");
   });
   it("cannot sell another shop's product, and the failed sale changes nothing", async () => {
     const r = await B.staff.post("/api/sales", { items: [{ product_id: aProd.id, qty: 1 }] });
     expect(r.status).toBe(404);
-    expect(stockOf(aProd.id)).toBe(10);
-    expect(count("sales")).toBe(0);
+    expect(await stockOf(aProd.id)).toBe(10);
+    expect(await count("sales")).toBe(0);
   });
   it("a mixed cart (own + foreign product) rolls back fully", async () => {
     const r = await B.staff.post("/api/sales", { items: [{ product_id: bProd.id, qty: 3 }, { product_id: aProd.id, qty: 1 }] });
     expect(r.status).toBe(404);
-    expect(stockOf(bProd.id)).toBe(10);
-    expect(count("sales")).toBe(0);
+    expect(await stockOf(bProd.id)).toBe(10);
+    expect(await count("sales")).toBe(0);
   });
   it("cannot fetch another shop's sale or invoice", async () => {
     const s = (await A.staff.post("/api/sales", { items: [{ product_id: aProd.id, qty: 1 }] })).body;
@@ -71,7 +71,7 @@ describe("tenant isolation: cross-tenant access by id is a 404, never a leak", (
     expect(a.status).toBe(201);
     expect(b.status).toBe(201);                       // not a replay of A's sale
     expect(b.body.items[0].product_id).toBe(bProd.id);
-    expect(stockOf(bProd.id)).toBe(9);
+    expect(await stockOf(bProd.id)).toBe(9);
   });
   it("invoice numbers restart per shop", async () => {
     const a = (await A.staff.post("/api/sales", { items: [{ product_id: aProd.id, qty: 1 }] })).body;

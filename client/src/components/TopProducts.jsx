@@ -2,10 +2,10 @@ import { useMemo } from "react";
 import { inr } from "../api.js";
 
 /** Ranked leaderboard. Bars scale to the leader; share is of the TOP-5 total shown, not of all revenue. */
-export default function TopProducts({ data, totalRevenue }) {
+export default function TopProducts({ data, totalRevenue , bare }) {
   const max = useMemo(() => Math.max(1, ...data.map((p) => p.revenue_paise)), [data]);
   return (
-    <div className="card chart-card">
+    <div className={bare ? "chart-bare" : "card chart-card"}>
       <div className="chart-head">
         <h3>Top products by revenue</h3>
         <span className="muted sm">share of all-time revenue</span>

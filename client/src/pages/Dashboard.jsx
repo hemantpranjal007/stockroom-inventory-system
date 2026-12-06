@@ -2,15 +2,16 @@ import { useEffect, useState } from "react";
 import { api, inrWhole } from "../api.js";
 import HeroField from "../components/HeroField.jsx";
 import CountUp from "../components/CountUp.jsx";
-import Sparkline from "../components/Sparkline.jsx";
 import RevenueChart from "../components/RevenueChart.jsx";
 import CategoryDonut from "../components/CategoryDonut.jsx";
 import TopProducts from "../components/TopProducts.jsx";
+import Tile from "../components/bento/Tile.jsx";
+import { Delta, MarginTile, StatTile, RhythmTile, DaysTile, RestockTile, RecentTile, ActionsTile } from "../components/bento/Tiles.jsx";
 
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 
 
-export default function Dashboard({ tick, user, shop, go }) {
+export default function Dashboard({ tick, user, shop, go, refresh, openPalette }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   const [days, setDays] = useState(14);
@@ -29,13 +30,6 @@ export default function Dashboard({ tick, user, shop, go }) {
   const half = Math.floor(rev.length / 2);
   const sum = (arr) => arr.reduce((x, y) => x + y, 0);
   const pct = (arr) => { if (arr.length < 4 || sum(arr.slice(0, half)) === 0) return null; return Math.round(((sum(arr.slice(half)) - sum(arr.slice(0, half))) / sum(arr.slice(0, half))) * 100); };
-  const kpiCards = [
-    { label: "Revenue", value: k.revenue_paise, format: (v) => inrWhole(v), spark: rev, delta: pct(rev) },
-    { label: "Profit", value: k.profit_paise, format: (v) => inrWhole(v), spark: pro, delta: pct(pro) },
-    { label: "Orders", value: k.orders, note: "all time" },
-    { label: "Stock value (cost)", value: k.stock_value_paise, format: (v) => inrWhole(v), note: `${k.products} products` },
-    { label: "Low stock", value: k.low_stock, warn: k.low_stock > 0, note: k.low_stock ? "needs reorder" : "all healthy" },
-  ];
   const empty = k.orders === 0;
 
   return (
@@ -62,21 +56,32 @@ export default function Dashboard({ tick, user, shop, go }) {
 
       {empty && <div className="card empty"><b>No sales yet.</b><p className="muted">Go to Billing, add a product to the cart and complete a sale. Charts fill in automatically.</p></div>}
 
-      <div className="grid kpis">
-        {kpiCards.map((c, i) => (
-          <div className={"card kpi-card" + (c.warn ? " is-warn" : "")} key={c.label} style={{ animationDelay: `${i * 60}ms` }}>
-            <div className="kpi-top"><span className="muted sm">{c.label}</span>{c.delta != null && <span className={"delta " + (c.delta >= 0 ? "up" : "down")}>{c.delta >= 0 ? "▲" : "▼"} {Math.abs(c.delta)}%</span>}</div>
-            <div className="kpi"><CountUp value={c.value} format={c.format} /></div>
-            {c.spark ? <Sparkline data={c.spark} stroke={c.warn ? "#e5b94e" : "#fafafa"} /> : <div className="kpi-note muted sm">{c.note}</div>}
-          </div>
-        ))}
-      </div>
+      <div className="bento">
+        <Tile span={8} rows={2} tone="hero" delay={0} className="t-revenue"
+          title="Revenue" aside={<Delta value={pct(rev)} />}>
+          <RevenueChart bare data={d.trend} days={days} onDays={setDays} loading={loading} />
+        </Tile>
 
-      <div className="grid charts">
-        <RevenueChart data={d.trend} days={days} onDays={setDays} loading={loading} />
-        <CategoryDonut data={d.byCategory} />
+        <Tile span={4} delay={60} title="Profit & margin"><MarginTile trend={d.trend} /></Tile>
+        <Tile span={4} delay={90} title="Weekly rhythm"><RhythmTile trend={d.trend} /></Tile>
+
+        <Tile span={3} delay={120}><StatTile label="Orders" value={k.orders} note="all time" /></Tile>
+        <Tile span={3} delay={150}>
+          <StatTile label="Average order" value={k.orders ? Math.round(k.revenue_paise / k.orders) : 0} format={inrWhole} note="all-time revenue / orders" />
+        </Tile>
+        <Tile span={6} delay={180} title="Sales by category"><CategoryDonut bare data={d.byCategory} /></Tile>
+
+        <Tile span={5} delay={210} className={k.low_stock ? "is-warn" : ""} title="Restock queue"
+          aside={k.low_stock ? <span className="warn-text sm">{k.low_stock} low</span> : null}>
+          <RestockTile isAdmin={user?.role === "admin"} tick={tick} onChange={refresh} go={go} />
+        </Tile>
+        <Tile span={4} delay={240} title="Top products"><TopProducts bare data={d.topProducts} totalRevenue={k.revenue_paise} /></Tile>
+        <Tile span={3} delay={270} title="Recent sales"><RecentTile tick={tick} go={go} /></Tile>
+
+        <Tile span={4} delay={300} title="Best & quietest day"><DaysTile trend={d.trend} /></Tile>
+        <Tile span={4} delay={330}><StatTile label="Stock value (at cost)" value={k.stock_value_paise} format={inrWhole} note={`${k.products} products`} /></Tile>
+        <Tile span={4} delay={360} title="Quick actions"><ActionsTile go={go} isAdmin={user?.role === "admin"} onPalette={openPalette} /></Tile>
       </div>
-      <TopProducts data={d.topProducts} totalRevenue={k.revenue_paise} />
     </>
   );
 }

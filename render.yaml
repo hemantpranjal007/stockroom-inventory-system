@@ -2,10 +2,12 @@ services:
   - type: web
     name: stockroom
     runtime: docker
-    plan: starter          # persistent disks need a paid plan
+    plan: starter
     healthCheckPath: /healthz
-    disk: { name: data, mountPath: /data, sizeGB: 1 }
     envVars:
-      - { key: DB_PATH, value: /data/inventory.db }
-      - { key: JWT_SECRET, generateValue: true }
-      - { key: ADMIN_PASSWORD, sync: false }   # set in the Render dashboard
+      - key: DATABASE_URL
+        sync: false          # set in the Render dashboard (use Render's Postgres add-on URL)
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_PASSWORD
+        sync: false          # set in the Render dashboard

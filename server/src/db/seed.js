@@ -1,7 +1,6 @@
-import db from "./index.js";
+// Run with: node src/db/seed.js (needs DATABASE_URL in the environment or server/.env).
+import { pool, ready } from "./index.js";
 import { signup, createUser } from "../services/auth.service.js";
-
-db.exec("DELETE FROM sale_items; DELETE FROM sales; DELETE FROM stock_movements; DELETE FROM products; DELETE FROM users; DELETE FROM shops;");
 
 const rs = (n) => Math.round(n * 100);
 const CATALOGS = {
@@ -19,47 +18,64 @@ const CATALOGS = {
   ],
 };
 
-const build = (shopName, adminUser, staffUser, catalogKey) => {
-  const a = signup({ username: adminUser, password: "admin12345", shopName });
+const build = async (shopName, adminUser, staffUser, catalogKey) => {
+  const a = await signup({ username: adminUser, password: "admin12345", shopName });
   const shopId = a.shop.id;
-  const code = db.prepare("SELECT invite_code FROM shops WHERE id=?").get(shopId).invite_code;
-  createUser(shopId, { username: staffUser, password: "staff12345", role: "staff" });
+  const { rows: [{ invite_code: code }] } = await pool.query("SELECT invite_code FROM shops WHERE id=$1", [shopId]);
+  await createUser(shopId, { username: staffUser, password: "staff12345", role: "staff" });
 
-  const ins = db.prepare("INSERT INTO products(shop_id,sku,name,category,cost_paise,price_paise,stock,reorder_level) VALUES(?,?,?,?,?,?,?,?)");
-  const mov = db.prepare("INSERT INTO stock_movements(shop_id,product_id,delta,reason,created_by) VALUES(?,?,?,'opening',?)");
-  db.transaction(() => {
-    for (const [sku,n,c,cost,price,stock,rl] of CATALOGS[catalogKey]) {
-      const r = ins.run(shopId, sku, n, c, rs(cost), rs(price), stock, rl);
-      mov.run(shopId, r.lastInsertRowid, stock, a.user.id);
-    }
-  })();
+  const prods = [];
+  for (const [sku, n, c, cost, price, stock, rl] of CATALOGS[catalogKey]) {
+    const { rows } = await pool.query(
+      `INSERT INTO products(shop_id,sku,name,category,cost_paise,price_paise,stock,reorder_level)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [shopId, sku, n, c, rs(cost), rs(price), stock, rl]
+    );
+    await pool.query("INSERT INTO stock_movements(shop_id,product_id,delta,reason,created_by) VALUES($1,$2,$3,'opening',$4)",
+      [shopId, rows[0].id, stock, a.user.id]);
+    prods.push(rows[0]);
+  }
 
-  const prods = db.prepare("SELECT * FROM products WHERE shop_id=?").all(shopId);
-  const insSale = db.prepare("INSERT INTO sales(shop_id,invoice_no,customer,total_paise,profit_paise,created_by,created_at) VALUES(?,?,?,?,?,?,?)");
-  const insItem = db.prepare("INSERT INTO sale_items(sale_id,product_id,qty,unit_price_paise,unit_cost_paise) VALUES(?,?,?,?,?)");
-  const dec = db.prepare("UPDATE products SET stock=MAX(stock-?,0) WHERE id=?");
   let n = 0;
-  db.transaction(() => {
-    for (let d = 13; d >= 0; d--) {
-      for (let k = 0; k < 2 + Math.floor(Math.random() * 3); k++) {
-        const picks = [...prods].sort(() => Math.random() - 0.5).slice(0, 1 + Math.floor(Math.random() * 3));
-        let total = 0, profit = 0;
-        const lines = picks.map((p) => { const q = 1 + Math.floor(Math.random() * 3); total += q * p.price_paise; profit += q * (p.price_paise - p.cost_paise); return [p, q]; });
-        const ts = new Date(Date.now() - d * 864e5).toISOString().replace("T", " ").slice(0, 19);
-        const s = insSale.run(shopId, `INV-${new Date().getFullYear()}-${String(++n).padStart(5, "0")}`, ["Walk-in","Acme Corp","R. Sharma","Priya N."][n % 4], total, profit, a.user.id, ts);
-        for (const [p, q] of lines) { insItem.run(s.lastInsertRowid, p.id, q, p.price_paise, p.cost_paise); dec.run(q, p.id); }
+  for (let d = 13; d >= 0; d--) {
+    for (let k = 0; k < 2 + Math.floor(Math.random() * 3); k++) {
+      const picks = [...prods].sort(() => Math.random() - 0.5).slice(0, 1 + Math.floor(Math.random() * 3));
+      let total = 0, profit = 0;
+      const lines = picks.map((p) => { const q = 1 + Math.floor(Math.random() * 3); total += q * p.price_paise; profit += q * (p.price_paise - p.cost_paise); return [p, q]; });
+      const ts = new Date(Date.now() - d * 864e5);
+      const { rows: [sale] } = await pool.query(
+        `INSERT INTO sales(shop_id,invoice_no,customer,total_paise,profit_paise,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [shopId, `INV-${new Date().getFullYear()}-${String(++n).padStart(5, "0")}`, ["Walk-in","Acme Corp","R. Sharma","Priya N."][n % 4], total, profit, a.user.id, ts]
+      );
+      for (const [p, q] of lines) {
+        await pool.query("INSERT INTO sale_items(sale_id,product_id,qty,unit_price_paise,unit_cost_paise) VALUES($1,$2,$3,$4,$5)",
+          [sale.id, p.id, q, p.price_paise, p.cost_paise]);
+        await pool.query("UPDATE products SET stock=GREATEST(stock-$1,0) WHERE id=$2", [q, p.id]);
       }
     }
-  })();
+  }
   console.log(`  ${shopName}: ${CATALOGS[catalogKey].length} products, ${n} sales | ${adminUser}/admin12345  ${staffUser}/staff12345 | invite ${code}`);
 };
 
 try {
+  await ready();
+  // Explicit bottom-up delete, same order as the original SQLite seed. NOT relying on FK cascade:
+  // sale_items.product_id and stock_movements.product_id reference products(id) with no ON DELETE
+  // CASCADE, so a single `DELETE FROM shops` would depend on Postgres resolving the whole cascade
+  // graph in one statement correctly -- plausible, but unverified here, so don't risk it.
+  await pool.query("DELETE FROM sale_items");
+  await pool.query("DELETE FROM sales");
+  await pool.query("DELETE FROM stock_movements");
+  await pool.query("DELETE FROM products");
+  await pool.query("DELETE FROM users");
+  await pool.query("DELETE FROM shops");
   console.log("Seeded two isolated demo shops:");
-  build("Campus Tech Store", "admin", "staff", "tech");
-  build("Corner Cafe", "cafe", "cafestaff", "cafe");
-  console.log(`Database: ${process.env.DB_PATH || "inventory.db"}`);
+  await build("Campus Tech Store", "admin", "staff", "tech");
+  await build("Corner Cafe", "cafe", "cafestaff", "cafe");
+  console.log("Database: Postgres (DATABASE_URL)");
 } catch (e) {
   console.error(`\n[seed failed] ${e.message}\n`);
-  process.exit(1);
+  process.exitCode = 1;
+} finally {
+  await pool.end();
 }

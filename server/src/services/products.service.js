@@ -1,68 +1,97 @@
-import db from "../db/index.js";
+import { query, withTransaction, PG_UNIQUE_VIOLATION } from "../db/index.js";
 import { notFound, conflict, badRequest } from "../utils/errors.js";
 
-// Every function takes shopId first and scopes EVERY statement by it. A foreign id is indistinguishable from a missing one (404).
+// Every function takes shopId first and scopes EVERY statement by it. A foreign id is indistinguishable
+// from a missing one (404). ILIKE (not LIKE): Postgres LIKE is case-SENSITIVE, unlike SQLite's default —
+// using plain LIKE here would have silently broken search on anything but exact case.
 
-export const list = (shopId, q = "") => {
+export const list = async (shopId, q = "") => {
   const like = `%${q}%`;
-  return db.prepare("SELECT * FROM products WHERE shop_id=? AND (name LIKE ? OR sku LIKE ? OR category LIKE ?) ORDER BY name")
-    .all(shopId, like, like, like);
+  const { rows } = await query(
+    "SELECT * FROM products WHERE shop_id=$1 AND (name ILIKE $2 OR sku ILIKE $2 OR category ILIKE $2) ORDER BY name",
+    [shopId, like]
+  );
+  return rows;
 };
 
-export const get = (shopId, id) => {
-  const p = db.prepare("SELECT * FROM products WHERE id=? AND shop_id=?").get(id, shopId);
-  if (!p) throw notFound("Product not found");
-  return p;
+export const get = async (shopId, id) => {
+  const { rows } = await query("SELECT * FROM products WHERE id=$1 AND shop_id=$2", [id, shopId]);
+  if (!rows[0]) throw notFound("Product not found");
+  return rows[0];
 };
 
 export const create = (shopId, d, userId) =>
-  db.transaction(() => {
-    if (db.prepare("SELECT 1 FROM products WHERE shop_id=? AND sku=?").get(shopId, d.sku)) throw conflict("SKU already exists");
-    const r = db.prepare(
-      "INSERT INTO products(shop_id,sku,name,category,cost_paise,price_paise,stock,reorder_level) VALUES(?,?,?,?,?,?,?,?)"
-    ).run(shopId, d.sku, d.name, d.category, d.cost_paise, d.price_paise, d.stock, d.reorder_level);
+  withTransaction(async (db) => {
+    let row;
+    try {
+      const r = await db.query(
+        `INSERT INTO products(shop_id,sku,name,category,cost_paise,price_paise,stock,reorder_level)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [shopId, d.sku, d.name, d.category, d.cost_paise, d.price_paise, d.stock, d.reorder_level]
+      );
+      row = r.rows[0];
+    } catch (e) {
+      if (e.code === PG_UNIQUE_VIOLATION) throw conflict("SKU already exists");
+      throw e;
+    }
     if (d.stock > 0)
-      db.prepare("INSERT INTO stock_movements(shop_id,product_id,delta,reason,created_by) VALUES(?,?,?,?,?)")
-        .run(shopId, r.lastInsertRowid, d.stock, "opening", userId ?? null);
-    return get(shopId, r.lastInsertRowid);
-  })();
+      await db.query(
+        "INSERT INTO stock_movements(shop_id,product_id,delta,reason,created_by) VALUES($1,$2,$3,'opening',$4)",
+        [shopId, row.id, d.stock, userId ?? null]
+      );
+    return row;
+  });
 
-export const update = (shopId, id, d) => {
-  const r = db.prepare(
-    "UPDATE products SET name=?,category=?,cost_paise=?,price_paise=?,reorder_level=? WHERE id=? AND shop_id=?"
-  ).run(d.name, d.category, d.cost_paise, d.price_paise, d.reorder_level, id, shopId);
-  if (!r.changes) throw notFound("Product not found");
-  return get(shopId, id);
+export const update = async (shopId, id, d) => {
+  const { rows } = await query(
+    `UPDATE products SET name=$1,category=$2,cost_paise=$3,price_paise=$4,reorder_level=$5
+     WHERE id=$6 AND shop_id=$7 RETURNING *`,
+    [d.name, d.category, d.cost_paise, d.price_paise, d.reorder_level, id, shopId]
+  );
+  if (!rows[0]) throw notFound("Product not found");
+  return rows[0];
 };
 
-export const remove = (shopId, id) => {
-  get(shopId, id);
-  if (db.prepare("SELECT 1 FROM sale_items WHERE product_id=? LIMIT 1").get(id))
-    throw conflict("Product has sales history; cannot delete");
-  db.transaction(() => {
-    db.prepare("DELETE FROM stock_movements WHERE product_id=? AND shop_id=?").run(id, shopId);
-    db.prepare("DELETE FROM products WHERE id=? AND shop_id=?").run(id, shopId);
-  })();
-};
+export const remove = (shopId, id) =>
+  withTransaction(async (db) => {
+    const got = await db.query("SELECT 1 FROM products WHERE id=$1 AND shop_id=$2", [id, shopId]);
+    if (!got.rows[0]) throw notFound("Product not found");
+    const used = await db.query("SELECT 1 FROM sale_items WHERE product_id=$1 LIMIT 1", [id]);
+    if (used.rows[0]) throw conflict("Product has sales history; cannot delete");
+    await db.query("DELETE FROM stock_movements WHERE product_id=$1 AND shop_id=$2", [id, shopId]);
+    await db.query("DELETE FROM products WHERE id=$1 AND shop_id=$2", [id, shopId]);
+  });
 
-// Atomic conditional update: no read-then-write gap.
+// Atomic conditional update: no read-then-write gap. Same statement shape as the SQLite version —
+// this pattern was written Postgres-safe from the start.
 export const adjustStock = (shopId, id, delta, reason, userId) =>
-  db.transaction(() => {
-    const r = db.prepare("UPDATE products SET stock = stock + ? WHERE id = ? AND shop_id = ? AND stock + ? >= 0")
-      .run(delta, id, shopId, delta);
-    if (!r.changes) {
-      get(shopId, id); // 404 if missing or foreign
+  withTransaction(async (db) => {
+    const r = await db.query(
+      "UPDATE products SET stock = stock + $1 WHERE id = $2 AND shop_id = $3 AND stock + $1 >= 0 RETURNING *",
+      [delta, id, shopId]
+    );
+    if (!r.rows[0]) {
+      const got = await db.query("SELECT 1 FROM products WHERE id=$1 AND shop_id=$2", [id, shopId]);
+      if (!got.rows[0]) throw notFound("Product not found");
       throw badRequest("Stock cannot go negative");
     }
-    db.prepare("INSERT INTO stock_movements(shop_id,product_id,delta,reason,created_by) VALUES(?,?,?,?,?)")
-      .run(shopId, id, delta, reason || (delta > 0 ? "restock" : "adjustment"), userId ?? null);
-    return get(shopId, id);
-  })();
+    await db.query(
+      "INSERT INTO stock_movements(shop_id,product_id,delta,reason,created_by) VALUES($1,$2,$3,$4,$5)",
+      [shopId, id, delta, reason || (delta > 0 ? "restock" : "adjustment"), userId ?? null]
+    );
+    return r.rows[0];
+  });
 
-export const lowStock = (shopId) =>
-  db.prepare("SELECT * FROM products WHERE shop_id=? AND stock <= reorder_level ORDER BY stock ASC").all(shopId);
+export const lowStock = async (shopId) => {
+  const { rows } = await query("SELECT * FROM products WHERE shop_id=$1 AND stock <= reorder_level ORDER BY stock ASC", [shopId]);
+  return rows;
+};
 
-export const movements = (shopId, id) => {
-  get(shopId, id);
-  return db.prepare("SELECT * FROM stock_movements WHERE product_id=? AND shop_id=? ORDER BY id DESC LIMIT 100").all(id, shopId);
+export const movements = async (shopId, id) => {
+  const got = await query("SELECT 1 FROM products WHERE id=$1 AND shop_id=$2", [id, shopId]);
+  if (!got.rows[0]) throw notFound("Product not found");
+  const { rows } = await query(
+    "SELECT * FROM stock_movements WHERE product_id=$1 AND shop_id=$2 ORDER BY id DESC LIMIT 100", [id, shopId]
+  );
+  return rows;
 };

@@ -13,7 +13,7 @@ export const streamInvoice = (sale, res, shopName) => {
   doc.fillColor("#000").fontSize(22).text("INVOICE", 50, 50, { align: "right" });
   doc.fontSize(10).fillColor("#555")
     .text(sale.invoice_no, { align: "right" })
-    .text(new Date(sale.created_at + "Z").toLocaleString("en-IN"), { align: "right" });
+    .text(new Date(sale.created_at).toLocaleString("en-IN"), { align: "right" });
 
   doc.moveDown(2).fillColor("#000").fontSize(12).text(`Billed to: ${sale.customer}`, 50);
   doc.moveDown();
