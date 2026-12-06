@@ -8,10 +8,10 @@ const DUMMY = "$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidi"
 const publicUser = (u) => ({ id: u.id, username: u.username, role: u.role, shopId: u.shop_id });
 const newInviteCode = () => crypto.randomBytes(5).toString("hex").toUpperCase(); // 10 hex chars
 
-const insertUser = async (db, shopId, username, password, role) => {
+const insertUser = async (queryFn, shopId, username, password, role) => {
   try {
     const hash = await bcrypt.hash(password, 10);
-    const { rows } = await db.query(
+    const { rows } = await queryFn(
       "INSERT INTO users(shop_id,username,password_hash,role) VALUES($1,$2,$3,$4) RETURNING *",
       [shopId, username, hash, role]
     );
@@ -22,8 +22,8 @@ const insertUser = async (db, shopId, username, password, role) => {
   }
 };
 
-const shopOf = async (db, id) => {
-  const { rows } = await db.query("SELECT id,name,invite_code FROM shops WHERE id=$1", [id]);
+const shopOf = async (queryFn, id) => {
+  const { rows } = await queryFn("SELECT id,name,invite_code FROM shops WHERE id=$1", [id]);
   return rows[0];
 };
 
@@ -47,21 +47,23 @@ export const login = async (username, password) => {
  */
 export const signup = ({ username, password, shopName, inviteCode }) =>
   withTransaction(async (db) => {
+    // db is a pg Client inside a transaction; wrap its .query method to match the queryFn signature
+    const dbQuery = (text, params) => db.query(text, params);
     let shop, role;
     if (inviteCode) {
-      const { rows } = await db.query("SELECT * FROM shops WHERE invite_code=$1", [inviteCode.trim().toUpperCase()]);
+      const { rows } = await dbQuery("SELECT * FROM shops WHERE invite_code=$1", [inviteCode.trim().toUpperCase()]);
       shop = rows[0];
       if (!shop) throw notFound("Invalid invite code");
       role = "staff";
     } else {
-      const { rows } = await db.query(
+      const { rows } = await dbQuery(
         "INSERT INTO shops(name, invite_code) VALUES($1,$2) RETURNING *",
         [shopName?.trim() || `${username}'s shop`, newInviteCode()]
       );
       shop = rows[0];
       role = "admin";
     }
-    const u = await insertUser(db, shop.id, username, password, role);
+    const u = await insertUser(dbQuery, shop.id, username, password, role);
     return { token: signToken(u), user: publicUser(u), shop: { id: shop.id, name: shop.name } };
   });
 

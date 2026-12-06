@@ -2,11 +2,11 @@ import { query, withTransaction, PG_UNIQUE_VIOLATION } from "../db/index.js";
 import { config } from "../config/index.js";
 import { badRequest, conflict, notFound } from "../utils/errors.js";
 
-const detail = async (db, shopId, id) => {
-  const s = await db.query("SELECT * FROM sales WHERE id=$1 AND shop_id=$2", [id, shopId]);
+const detail = async (queryFn, shopId, id) => {
+  const s = await queryFn("SELECT * FROM sales WHERE id=$1 AND shop_id=$2", [id, shopId]);
   const sale = s.rows[0];
   if (!sale) return null;
-  const items = await db.query(
+  const items = await queryFn(
     "SELECT si.*, p.name, p.sku FROM sale_items si JOIN products p ON p.id=si.product_id WHERE si.sale_id=$1",
     [id]
   );
