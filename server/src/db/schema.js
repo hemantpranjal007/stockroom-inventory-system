@@ -11,10 +11,18 @@ CREATE TABLE IF NOT EXISTS shops(
 CREATE TABLE IF NOT EXISTS users(
   id SERIAL PRIMARY KEY,
   shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
-  username TEXT UNIQUE NOT NULL,
+  username TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('admin','staff')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(shop_id, username)
+);
+-- Per-shop invoice sequence counter. The row is locked with SELECT FOR UPDATE inside the checkout
+-- transaction so concurrent checkouts in the same shop always get distinct, monotonically increasing
+-- invoice numbers without a race condition.
+CREATE TABLE IF NOT EXISTS shop_invoice_seq(
+  shop_id INTEGER PRIMARY KEY REFERENCES shops(id) ON DELETE CASCADE,
+  last_seq INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS products(
   id SERIAL PRIMARY KEY,

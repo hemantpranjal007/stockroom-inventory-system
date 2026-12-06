@@ -82,6 +82,21 @@ describe("checkout", () => {
   });
 });
 
+describe("concurrent checkouts", () => {
+  it("two simultaneous checkouts in the same shop get distinct invoice numbers", async () => {
+    const p = await mk(admin_, { stock: 100 });
+    // Fire both checkouts at the same time (no await between them).
+    const [r1, r2] = await Promise.all([
+      sell([{ product_id: p.id, qty: 1 }]),
+      sell([{ product_id: p.id, qty: 1 }]),
+    ]);
+    expect(r1.status).toBe(201);
+    expect(r2.status).toBe(201);
+    expect(r1.body.invoice_no).not.toBe(r2.body.invoice_no);
+    expect(await stockOf(p.id)).toBe(98);
+  });
+});
+
 describe("idempotency", () => {
   it("same key twice -> one sale, one deduction, same invoice", async () => {
     const p = await mk(admin_, { stock: 10 });

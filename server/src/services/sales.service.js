@@ -24,12 +24,16 @@ export const get = async (shopId, id) => {
  * Atomic, tenant-scoped checkout. A product id from another shop is treated as not found, so a crafted
  * cart cannot sell (or even probe) another tenant's stock.
  *
- * Idempotency: SQLite's single-process lock made a "check, then insert" sequence effectively atomic by
- * accident. Postgres has real concurrent connections, so that same sequence has a genuine race — two
- * simultaneous requests with the same key could both pass the pre-check. Instead, this version always
- * attempts the transaction and catches the UNIQUE(shop_id, idempotency_key) violation: whichever request
- * loses the race gets its work rolled back and returns the WINNER's sale as a replay, which is the
- * correct idempotent behaviour, not just the common case.
+ * Idempotency: always attempts the transaction and catches the UNIQUE(shop_id, idempotency_key)
+ * violation — whichever concurrent request loses the race gets rolled back and returns the winner's
+ * sale as a replay.
+ *
+ * Race conditions fixed:
+ *  1. Invoice number: we upsert a row into shop_invoice_seq and lock it with SELECT FOR UPDATE inside
+ *     the transaction. Only one transaction per shop can hold that lock at a time, so concurrent
+ *     checkouts always get a distinct, increasing sequence number.
+ *  2. Deadlock: products are locked (via UPDATE) in ascending id order. Two transactions touching the
+ *     same products in opposite orders would otherwise deadlock in Postgres; sorting eliminates that.
  */
 export const create = async (shopId, { customer, items, idempotencyKey }, userId) => {
   try {
@@ -37,9 +41,13 @@ export const create = async (shopId, { customer, items, idempotencyKey }, userId
       const merged = new Map();
       for (const i of items) merged.set(i.product_id, (merged.get(i.product_id) || 0) + i.qty);
 
+      // Sort product ids ascending to prevent deadlocks when two concurrent transactions
+      // process overlapping carts in different orders.
+      const sortedEntries = [...merged.entries()].sort(([a], [b]) => a - b);
+
       const lines = [];
       let total = 0, profit = 0;
-      for (const [pid, qty] of merged) {
+      for (const [pid, qty] of sortedEntries) {
         const p = (await db.query("SELECT * FROM products WHERE id=$1 AND shop_id=$2", [pid, shopId])).rows[0];
         if (!p) throw notFound(`Product ${pid} not found`);
         const dec = await db.query(
@@ -54,10 +62,20 @@ export const create = async (shopId, { customer, items, idempotencyKey }, userId
       }
       if (!lines.length) throw badRequest("Cart is empty");
 
-      // Per-shop sequence: invoice numbers restart for each tenant. Next number = highest existing
-      // sequence in THIS shop + 1 (COUNT would reuse a number after any deletion).
-      const last = (await db.query("SELECT invoice_no FROM sales WHERE shop_id=$1 ORDER BY id DESC LIMIT 1", [shopId])).rows[0];
-      const seq = last ? (parseInt(last.invoice_no.split("-").pop(), 10) || 0) + 1 : 1;
+      // Per-shop invoice sequence: upsert the counter row (creates it on first sale in this shop),
+      // then lock it and increment atomically. SELECT FOR UPDATE serialises concurrent checkouts in
+      // the same shop so each one sees the incremented value from the previous one.
+      await db.query(
+        `INSERT INTO shop_invoice_seq(shop_id, last_seq) VALUES($1, 0)
+         ON CONFLICT (shop_id) DO NOTHING`,
+        [shopId]
+      );
+      const seqRow = (await db.query(
+        "SELECT last_seq FROM shop_invoice_seq WHERE shop_id=$1 FOR UPDATE",
+        [shopId]
+      )).rows[0];
+      const seq = seqRow.last_seq + 1;
+      await db.query("UPDATE shop_invoice_seq SET last_seq=$1 WHERE shop_id=$2", [seq, shopId]);
       const invoice_no = `${config.shop.invoicePrefix}-${new Date().getFullYear()}-${String(seq).padStart(5, "0")}`;
 
       const sale = (await db.query(
