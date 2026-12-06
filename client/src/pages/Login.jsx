@@ -67,7 +67,7 @@ export default function Login({ onLogin }) {
           </div>
 
           <label>Username
-            <input autoFocus value={username} onChange={(e) => setU(e.target.value)} autoComplete="username" placeholder="e.g. hemant" />
+            <input autoFocus value={username} onChange={(e) => setU(e.target.value)} autoComplete="username" />
           </label>
 
           <label>Password
