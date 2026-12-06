@@ -44,7 +44,25 @@ const qs = (o) => {
 
 export const api = {
   signup: (body) => request("POST", "/api/auth/signup", body),
-  login: (username, password) => request("POST", "/api/auth/login", { username, password }),
+  // login has a special case: HTTP 300 means the username collides across multiple shops and the
+  // server needs a shopId to disambiguate. The generic request() helper throws on non-2xx, so we
+  // handle the response inline here and return { ambiguous:true, shops:[{id,name}] } as a value.
+  login: async (username, password, shopId) => {
+    const res = await fetch(toUrl("/api/auth/login"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, ...(shopId != null ? { shopId } : {}) }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.status === 300 && data?.ambiguous) return data; // caller shows shop-picker
+    if (!res.ok) {
+      if (data === null && res.status >= 500)
+        throw new ApiError("Cannot reach the API server. Check that it is running (see the terminal for the error).", res.status);
+      const first = data?.details?.[0];
+      throw new ApiError(first?.path ? `${first.path}: ${first.message}` : data?.error || res.statusText, res.status, data?.details);
+    }
+    return data ?? {};
+  },
   me: () => request("GET", "/api/auth/me"),
   team: () => request("GET", "/api/users"),
   addMember: (b) => request("POST", "/api/users", b),

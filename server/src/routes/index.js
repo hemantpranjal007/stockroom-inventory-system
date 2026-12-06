@@ -34,7 +34,15 @@ const upload = multer({
 const authLimit = rateLimit({ windowMs: 60_000, max: 10 });
 r.get("/healthz", h((_q, res) => res.json({ ok: true })));
 r.post("/auth/signup", authLimit, v({ body: S.signup }), h(async (q, res) => res.status(201).json(await auth.signup(q.valid.body))));
-r.post("/auth/login", authLimit, v({ body: S.login }), h(async (q, res) => res.json(await auth.login(q.valid.body.username, q.valid.body.password))));
+r.post("/auth/login", authLimit, v({ body: S.login }), h(async (q, res) => {
+  const { username, password, shopId } = q.valid.body;
+  const result = await auth.login(username, password, shopId);
+  // When login() cannot determine which shop's user to authenticate (same username in multiple shops
+  // and no shopId supplied), it returns { ambiguous: true, shops:[{id,name}] } instead of a token.
+  // HTTP 300 (Multiple Choices) signals "pick one and retry" without implying auth success or failure.
+  if (result.ambiguous) return res.status(300).json(result);
+  res.json(result);
+}));
 
 // Invoice PDF: registered before the authenticate middleware so it can use its own middleware that
 // also accepts a ?token= query parameter (needed for "open in new tab" browser links). All other

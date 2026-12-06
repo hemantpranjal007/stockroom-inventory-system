@@ -450,3 +450,8 @@ li.more{display:block!important}
 .import-summary{display:flex;gap:24px;padding:14px 0;border-bottom:1px solid var(--line);margin-bottom:4px}
 .import-stat{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:60px}
 .import-stat-num{font-size:28px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+
+/* ================= shop picker (login disambiguation) ================= */
+.shop-picker{margin:4px 0 12px;display:flex;flex-direction:column;gap:6px}
+.shop-pick-btn{text-align:left;padding:10px 14px;border-radius:10px;background:#111;border-color:#ffffff26;transition:border-color .15s,background .15s}
+.shop-pick-btn:hover:not(:disabled){border-color:#ffffff66;background:#1a1a1a}

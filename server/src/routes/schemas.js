@@ -6,7 +6,11 @@ const idParam = z.object({ id: int.positive() });
 
 export const S = {
   idParam,
-  login: z.object({ username: z.string().trim().min(1), password: z.string().min(1) }),
+  login: z.object({
+    username: z.string().trim().min(1),
+    password: z.string().min(1),
+    shopId: z.coerce.number().int().positive().optional(),
+  }),
   signup: z.object({
     username: z.string().trim().min(3).max(32).regex(/^[a-z0-9_.-]+$/i, "letters, digits, _ . - only"),
     password: z.string().min(8, "at least 8 characters").max(72, "at most 72 characters"),
