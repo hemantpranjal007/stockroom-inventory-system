@@ -5,13 +5,9 @@ primary_region = "bom"
 
 [env]
   PORT = "4000"
-  DB_PATH = "/data/inventory.db"
 
-# Required secrets:  fly secrets set JWT_SECRET=$(openssl rand -hex 32) ADMIN_PASSWORD=<strong>
-
-[mounts]
-  source = "inv_data"
-  destination = "/data"
+# Required secrets (set via fly secrets, never committed):
+#   fly secrets set DATABASE_URL="postgres://..." JWT_SECRET=$(openssl rand -hex 32) ADMIN_PASSWORD=<strong>
 
 [http_service]
   internal_port = 4000

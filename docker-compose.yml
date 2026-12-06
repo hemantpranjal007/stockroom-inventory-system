@@ -2,11 +2,9 @@ services:
   app:
     build: .
     ports: ["4000:4000"]
-    volumes: ["inv_data:/data"]
     environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       SHOP_NAME: ${SHOP_NAME:-Stockroom}
     restart: unless-stopped
-volumes:
-  inv_data:
