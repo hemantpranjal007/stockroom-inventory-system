@@ -439,3 +439,14 @@ li.more{display:block!important}
   .bento-tile[class*="span-"]{grid-column:1/-1}
 }
 @media(prefers-reduced-motion:reduce){.rh-bar,.bento-tile{animation:none!important}.ring-arc{transition:none}}
+
+/* ================= import page ================= */
+.import-drop{border:1.5px dashed #ffffff2a;border-radius:12px;padding:28px 20px;cursor:pointer;transition:border-color .2s,background .2s;background:#0a0a0a}
+.import-drop:hover,.import-drop:focus-visible{border-color:#ffffff66;background:#0f0f0f}
+.import-drop.has-file{border-color:#ffffff44;background:#0d0d0d}
+.drop-placeholder,.drop-file-info{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.drop-file-info{flex-direction:row;text-align:left}
+.drop-icon{font-size:28px;line-height:1}
+.import-summary{display:flex;gap:24px;padding:14px 0;border-bottom:1px solid var(--line);margin-bottom:4px}
+.import-stat{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:60px}
+.import-stat-num{font-size:28px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
