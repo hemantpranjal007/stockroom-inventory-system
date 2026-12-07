@@ -19,6 +19,16 @@ export default function Billing({ tick, refresh }) {
   const [pop, setPop] = useState(null);   // id of the tile that was just added, drives a one-shot pulse
   // One key per cart attempt: a double click or network retry replays the same sale instead of duplicating it.
   const keyRef = useRef(newKey());
+  const cartRef = useRef(null);
+  const [cartInView, setCartInView] = useState(true);
+
+  useEffect(() => {
+    const el = cartRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(([entry]) => setCartInView(entry.isIntersecting), { threshold: 0.1 });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => { api.products().then(setProducts).catch((e) => setErr(e.message)); }, [tick]);
   const byId = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products]);
@@ -36,6 +46,7 @@ export default function Billing({ tick, refresh }) {
   const step = (id, d) => setQty(id, (cart[id] || 0) + d);
   const cats = useMemo(() => ["All", ...Array.from(new Set(products.map((p) => p.category))).sort()], [products]);
   const lines = Object.entries(cart).map(([id, qty]) => ({ p: byId[id], qty })).filter((l) => l.p);
+  const itemCount = lines.reduce((n, l) => n + l.qty, 0);
   const total = lines.reduce((s, l) => s + l.p.price_paise * l.qty, 0);
 
   const checkout = async () => {
@@ -76,7 +87,7 @@ export default function Billing({ tick, refresh }) {
             {!shown.length && <div className="tiles-empty"><EmptyState title="Nothing matches" hint="Clear the search or pick another category." /></div>}
           </div>
         </div>
-        <div className="card cart">
+        <div className="card cart" ref={cartRef}>
           <h3>Cart</h3>
           <input placeholder="Customer (optional)" value={customer} onChange={(e) => setCustomer(e.target.value)} />
           {lines.length === 0 && <EmptyState title="Cart is empty" hint="Tap a product to add it." />}
@@ -101,6 +112,18 @@ export default function Billing({ tick, refresh }) {
           )}
         </div>
       </div>
+      {lines.length > 0 && !cartInView && (
+        <div className="mobile-cart-bar">
+          <div>
+            <b>{itemCount} item{itemCount === 1 ? "" : "s"}</b>
+            <span className="muted"> · </span>
+            <span className="tabnum">{inr(total)}</span>
+          </div>
+          <button type="button" className="primary" onClick={() => cartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            View cart ↓
+          </button>
+        </div>
+      )}
     </>
   );
 }

@@ -80,7 +80,7 @@ export default function Dashboard({ tick, user, shop, go, refresh, openPalette }
 
         <Tile span={4} delay={300} title="Best & quietest day"><DaysTile trend={d.trend} /></Tile>
         <Tile span={4} delay={330}><StatTile label="Stock value (at cost)" value={k.stock_value_paise} format={inrWhole} note={`${k.products} products`} /></Tile>
-        <Tile span={4} delay={360} title="Quick actions"><ActionsTile go={go} isAdmin={user?.role === "admin"} onPalette={openPalette} /></Tile>
+        <Tile span={4} delay={360} className="t-actions" title="Quick actions"><ActionsTile go={go} isAdmin={user?.role === "admin"} onPalette={openPalette} /></Tile>
       </div>
     </>
   );

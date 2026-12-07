@@ -21,6 +21,13 @@ export default function Products({ tick, refresh, isAdmin }) {
     return () => clearTimeout(t);
   }, [q, tick]);
 
+  useEffect(() => {
+    if (!form) return;
+    const onKey = (e) => { if (e.key === "Escape") setForm(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [form]);
+
   const edit = (p) => setForm({ ...p, cost: paiseToRupees(p.cost_paise), price: paiseToRupees(p.price_paise) });
 
   const save = async (e) => {

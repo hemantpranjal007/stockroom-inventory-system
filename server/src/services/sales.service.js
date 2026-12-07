@@ -62,13 +62,24 @@ export const create = async (shopId, { customer, items, idempotencyKey }, userId
       }
       if (!lines.length) throw badRequest("Cart is empty");
 
-      // Per-shop invoice sequence: upsert the counter row (creates it on first sale in this shop),
-      // then lock it and increment atomically. SELECT FOR UPDATE serialises concurrent checkouts in
-      // the same shop so each one sees the incremented value from the previous one.
+      // Per-shop invoice sequence: upsert the counter row (initializing from any pre-existing/seeded
+      // sales for the current prefix/year if no row exists yet), then lock it and increment atomically.
+      // SELECT FOR UPDATE serialises concurrent checkouts in the same shop so each one sees the
+      // incremented value from the previous one.
+      const year = new Date().getFullYear();
+      const invoicePrefix = `${config.shop.invoicePrefix}-${year}-`;
       await db.query(
-        `INSERT INTO shop_invoice_seq(shop_id, last_seq) VALUES($1, 0)
+        `INSERT INTO shop_invoice_seq(shop_id, last_seq)
+         SELECT $1, COALESCE(MAX(
+           CASE
+             WHEN LEFT(invoice_no, char_length($2)) = $2
+              AND substring(invoice_no FROM char_length($2) + 1) ~ '^[0-9]{1,9}$'
+             THEN substring(invoice_no FROM char_length($2) + 1)::integer
+           END
+         ), 0)
+         FROM sales WHERE shop_id = $1
          ON CONFLICT (shop_id) DO NOTHING`,
-        [shopId]
+        [shopId, invoicePrefix]
       );
       const seqRow = (await db.query(
         "SELECT last_seq FROM shop_invoice_seq WHERE shop_id=$1 FOR UPDATE",
@@ -76,7 +87,7 @@ export const create = async (shopId, { customer, items, idempotencyKey }, userId
       )).rows[0];
       const seq = seqRow.last_seq + 1;
       await db.query("UPDATE shop_invoice_seq SET last_seq=$1 WHERE shop_id=$2", [seq, shopId]);
-      const invoice_no = `${config.shop.invoicePrefix}-${new Date().getFullYear()}-${String(seq).padStart(5, "0")}`;
+      const invoice_no = `${invoicePrefix}${String(seq).padStart(5, "0")}`;
 
       const sale = (await db.query(
         `INSERT INTO sales(shop_id,invoice_no,customer,total_paise,profit_paise,idempotency_key,created_by)

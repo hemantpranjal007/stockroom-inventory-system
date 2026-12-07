@@ -131,7 +131,7 @@ export function ActionsTile({ go, isAdmin, onPalette }) {
       {items.map((a) => (
         <button key={a.k} className={a.primary ? "primary" : ""} onClick={() => go?.(a.to)}><b>{a.k}</b><span>{a.d}</span></button>
       ))}
-      <button onClick={onPalette}><b>Command menu</b><span><kbd>Ctrl</kbd> <kbd>K</kbd></span></button>
+      <button onClick={onPalette}><b>Command menu</b><span className="kbd-only"><kbd>Ctrl</kbd> <kbd>K</kbd></span><span className="touch-only">Quick jump</span></button>
     </div>
   );
 }

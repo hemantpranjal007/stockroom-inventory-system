@@ -8,7 +8,13 @@ const RANGES = [7, 14, 30];
 /** Revenue (bright area) vs profit (dashed). Range switch re-queries the API. Peak day is marked with a label. */
 export default function RevenueChart({ data, days, onDays, loading , bare }) {
   const gid = useId().replace(/:/g, "");
-  const peak = useMemo(() => data.reduce((m, p) => (p.revenue_paise > (m?.revenue_paise ?? -1) ? p : m), null), [data]);
+  const { peak, peakIdx } = useMemo(() => {
+    let idx = -1;
+    data.forEach((p, i) => {
+      if (idx === -1 || p.revenue_paise > data[idx].revenue_paise) idx = i;
+    });
+    return { peak: idx >= 0 ? data[idx] : null, peakIdx: idx };
+  }, [data]);
   const totals = useMemo(() => ({
     rev: data.reduce((n, p) => n + p.revenue_paise, 0),
     pro: data.reduce((n, p) => n + p.profit_paise, 0),
@@ -35,7 +41,7 @@ export default function RevenueChart({ data, days, onDays, loading , bare }) {
 
       <div className={"chart-body" + (loading ? " is-loading" : "")}>
         <ResponsiveContainer width="100%" height={290}>
-          <AreaChart data={data} margin={{ top: 18, right: 14, left: 0, bottom: 0 }}>
+          <AreaChart data={data} margin={{ top: 24, right: 28, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id={`${gid}r`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" stopColor="#fafafa" stopOpacity=".34" /><stop offset="1" stopColor="#fafafa" stopOpacity="0" />
@@ -59,7 +65,18 @@ export default function RevenueChart({ data, days, onDays, loading , bare }) {
               fill={`url(#${gid}r)`} dot={false} activeDot={{ r: 5, fill: "#0e0e0e", stroke: "#fafafa", strokeWidth: 2.5 }} isAnimationActive animationDuration={900} />
             {peak && peak.revenue_paise > 0 && (
               <ReferenceDot x={peak.d} y={peak.revenue_paise} r={5} fill="#fafafa" stroke="#0e0e0e" strokeWidth={2}
-                label={{ value: `Peak ${inrCompact(peak.revenue_paise)}`, position: "top", fill: "#fafafa", fontSize: 12 }} />
+                label={({ viewBox }) => {
+                  const cx = viewBox.x + viewBox.width / 2;
+                  const cy = viewBox.y + viewBox.height / 2;
+                  const isRight = data.length > 2 && peakIdx >= data.length - 2;
+                  const isLeft = data.length > 2 && peakIdx <= 1;
+                  const anchor = isRight ? "end" : isLeft ? "start" : "middle";
+                  return (
+                    <text x={cx} y={cy - 10} textAnchor={anchor} fill="#fafafa" fontSize={12} fontFamily="Inter, sans-serif">
+                      {`Peak ${inrCompact(peak.revenue_paise)}`}
+                    </text>
+                  );
+                }} />
             )}
           </AreaChart>
         </ResponsiveContainer>

@@ -38,9 +38,9 @@ export default function Sales({ tick }) {
             {rows.map((s) => (
               <tr key={s.id}>
                 <td className="mono">{s.invoice_no}</td><td><span className="av">{(s.customer || "W")[0].toUpperCase()}</span>{s.customer}</td>
-                <td className="muted">{new Date(s.created_at).toLocaleString("en-IN")}</td>
+                <td className="muted date-cell">{new Date(s.created_at).toLocaleString("en-IN")}</td>
                 <td className="r">{inr(s.total_paise)}</td><td className="r">{inr(s.profit_paise)}</td><td className="r"><span className="margin">{s.total_paise ? Math.round((s.profit_paise / s.total_paise) * 100) : 0}%</span></td>
-                <td className="r"><a href={api.invoiceUrl(s.id)} target="_blank" rel="noreferrer">PDF</a></td>
+                <td className="r"><a className="tbl-link" href={api.invoiceUrl(s.id)} target="_blank" rel="noreferrer">PDF</a></td>
               </tr>
             ))}
             {first && <SkeletonRows rows={6} cols={7} />}

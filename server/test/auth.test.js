@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import request from "supertest";
-import { app, reset, makeUsers, mk } from "./helpers.js";
+import { app, pool, reset, makeUsers, mk } from "./helpers.js";
 
 let u, admin, staff;
 beforeEach(async () => { await reset(); u = await makeUsers(); admin = u.as(u.admin); staff = u.as(u.staff); });
@@ -25,6 +25,51 @@ describe("authentication", () => {
   });
   it("healthz is public", async () => {
     expect((await request(app).get("/healthz")).status).toBe(200);
+  });
+  it("GET /api/auth/me includes username matching login/signup for Dashboard greeting", async () => {
+    const me = await admin.get("/api/auth/me");
+    expect(me.status).toBe(200);
+    expect(me.body.username).toBe("boss");
+    expect(me.body.name).toBe("boss");
+  });
+  it("recovers from transient ECONNRESET on login and still returns 401/200", async () => {
+    const origQuery = pool.query.bind(pool);
+    const spy = vi.spyOn(pool, "query")
+      .mockRejectedValueOnce(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))
+      .mockImplementation((...args) => origQuery(...args));
+    try {
+      const bad = await request(app).post("/api/auth/login").send({ username: "boss", password: "wrongwrong" });
+      expect(bad.status).toBe(401);
+      expect(bad.body.error).toBe("Invalid credentials");
+
+      spy.mockRejectedValueOnce(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }));
+      const good = await request(app).post("/api/auth/login").send({ username: "boss", password: "password123" });
+      expect(good.status).toBe(200);
+      expect(good.body.token).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it("recovers from transient connection timeout on signup transaction", async () => {
+    const origConnect = pool.connect.bind(pool);
+    const timeoutErr = Object.assign(
+      new Error("Connection terminated due to connection timeout"),
+      { cause: new Error("Connection terminated unexpectedly") }
+    );
+    const spy = vi.spyOn(pool, "connect")
+      .mockRejectedValueOnce(timeoutErr)
+      .mockImplementation((...args) => origConnect(...args));
+    try {
+      const res = await request(app).post("/api/auth/signup").send({
+        username: "retry_owner",
+        password: "password123",
+        shopName: "Retry Shop",
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.token).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

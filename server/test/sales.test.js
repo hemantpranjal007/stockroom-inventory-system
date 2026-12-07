@@ -95,6 +95,37 @@ describe("concurrent checkouts", () => {
     expect(r1.body.invoice_no).not.toBe(r2.body.invoice_no);
     expect(await stockOf(p.id)).toBe(98);
   });
+
+  it("allocates next invoice number without 409 when shop has pre-existing/seeded sales without shop_invoice_seq", async () => {
+    const p = await mk(admin_, { stock: 50 });
+    const me = (await admin_.get("/api/auth/me")).body;
+    const year = new Date().getFullYear();
+
+    // Simulate seeded sales inserted directly into sales without populating shop_invoice_seq.
+    for (let n = 1; n <= 3; n++) {
+      await pool.query(
+        `INSERT INTO sales(shop_id, invoice_no, customer, total_paise, profit_paise, created_by)
+         VALUES($1, $2, 'Seeded', 10000, 4000, $3)`,
+        [me.shopId, `INV-${year}-${String(n).padStart(5, "0")}`, me.id]
+      );
+    }
+    expect(await count("shop_invoice_seq")).toBe(0);
+
+    const r1 = await sell([{ product_id: p.id, qty: 1 }]);
+    expect(r1.status).toBe(201);
+    expect(r1.body.invoice_no).toBe(`INV-${year}-00004`);
+
+    const [r2, r3] = await Promise.all([
+      sell([{ product_id: p.id, qty: 1 }]),
+      sell([{ product_id: p.id, qty: 1 }]),
+    ]);
+    expect(r2.status).toBe(201);
+    expect(r3.status).toBe(201);
+    expect([r2.body.invoice_no, r3.body.invoice_no].sort()).toEqual([
+      `INV-${year}-00005`,
+      `INV-${year}-00006`,
+    ]);
+  });
 });
 
 describe("idempotency", () => {

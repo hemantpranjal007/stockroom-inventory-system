@@ -5,12 +5,9 @@ import { pool, ready } from "../src/db/index.js";
 export { app, pool };
 export const reset = async () => {
   await ready();
-  await pool.query("DELETE FROM sale_items");
-  await pool.query("DELETE FROM sales");
-  await pool.query("DELETE FROM stock_movements");
-  await pool.query("DELETE FROM products");
-  await pool.query("DELETE FROM users");
-  await pool.query("DELETE FROM shops");
+  await pool.query(
+    "TRUNCATE sale_items, sales, stock_movements, shop_invoice_seq, products, users, shops RESTART IDENTITY CASCADE"
+  );
 };
 
 const wrap = (t) => ({

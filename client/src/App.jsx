@@ -20,12 +20,25 @@ export default function App() {
   const toggleBg = () => setBg((v) => { localStorage.setItem("stockroom.bg", v ? "off" : "on"); return !v; });
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState("Dashboard");
+  const [navOpen, setNavOpen] = useState(false);
   const [low, setLow] = useState([]);
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
+  const openPalette = useCallback(() => {
+    setNavOpen(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+  }, []);
+  const selectTab = useCallback((t) => { setTab(t); setNavOpen(false); }, []);
 
-  const logout = useCallback(() => { auth.token = null; setUser(null); setShop(null); setTab("Dashboard"); }, []);
+  const logout = useCallback(() => { auth.token = null; setUser(null); setShop(null); setTab("Dashboard"); setNavOpen(false); }, []);
   useEffect(() => { setUnauthorizedHandler(logout); }, [logout]);
+
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e) => { if (e.key === "Escape") setNavOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navOpen]);
 
   // restore session
   useEffect(() => {
@@ -44,14 +57,30 @@ export default function App() {
     <div className={"shell" + (bg ? " has-bg" : "")}>
       <AppBackdrop enabled={bg} />
       <CommandPalette items={[
-        ...tabs.map((t) => ({ id: "go-" + t, label: `Go to ${t}`, hint: "navigate", run: () => setTab(t) })),
+        ...tabs.map((t) => ({ id: "go-" + t, label: `Go to ${t}`, hint: "navigate", run: () => selectTab(t) })),
         { id: "bg", label: `Turn background ${bg ? "off" : "on"}`, hint: "view", run: toggleBg },
         { id: "out", label: "Sign out", hint: "account", run: logout },
       ]} />
-      <aside>
-        <div className="brand">Stockroom<div className="ws">{shop?.name}</div></div>
+      <header className="mobile-bar">
+        <button type="button" className="mobile-menu-btn" onClick={() => setNavOpen((v) => !v)} aria-label="Toggle navigation menu" aria-expanded={navOpen}>
+          <span aria-hidden="true">{"\u2630"}</span>
+        </button>
+        <div className="mobile-brand">
+          <span className="mobile-brand-name">Stockroom</span>
+          {shop?.name && <span className="mobile-brand-ws">{shop.name}</span>}
+        </div>
+        <button type="button" className="mobile-cmd-btn" onClick={openPalette} aria-label="Open command menu">
+          {"\u2318"}
+        </button>
+      </header>
+      {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
+      <aside className={navOpen ? "open" : ""}>
+        <div className="aside-head">
+          <div className="brand">Stockroom<div className="ws">{shop?.name}</div></div>
+          <button type="button" className="aside-close" onClick={() => setNavOpen(false)} aria-label="Close navigation menu">×</button>
+        </div>
         {tabs.map((t) => (
-          <button key={t} className={"nav" + (tab === t ? " on" : "")} onClick={() => setTab(t)}>
+          <button key={t} className={"nav" + (tab === t ? " on" : "")} onClick={() => selectTab(t)}>
             <span className="lbl"><span className="ico">{ICON[t]}</span>{t}</span>
             {t === "Products" && low.length > 0 && <span className="badge">{low.length}</span>}
           </button>
@@ -71,11 +100,11 @@ export default function App() {
       </aside>
       <main>
         {low.length > 0 && tab !== "Products" && (
-          <div className="alert" onClick={() => setTab("Products")}>
+          <div className="alert" onClick={() => selectTab("Products")}>
             {"\u26A0"} {low.length} item{low.length > 1 ? "s" : ""} at or below reorder level: {low.slice(0, 3).map((p) => p.name).join(", ")}{low.length > 3 ? "\u2026" : ""}
           </div>
         )}
-        {tab === "Dashboard" && <Dashboard tick={tick} user={user} shop={shop} go={setTab} refresh={refresh} openPalette={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))} />}
+        {tab === "Dashboard" && <Dashboard tick={tick} user={user} shop={shop} go={selectTab} refresh={refresh} openPalette={openPalette} />}
         {tab === "Products" && <Products tick={tick} refresh={refresh} isAdmin={isAdmin} />}
         {tab === "Billing" && <Billing tick={tick} refresh={refresh} />}
         {tab === "Sales" && <Sales tick={tick} />}

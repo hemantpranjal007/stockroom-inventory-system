@@ -151,13 +151,12 @@ export default function Import({ refresh }) {
           {file ? (
             <div className="drop-file-info">
               <span className="drop-icon">📄</span>
-              <span>
+              <span className="drop-file-name">
                 <b>{file.name}</b>
                 <span className="muted sm"> · {(file.size / 1024).toFixed(1)} KB</span>
               </span>
               <button
-                className="linklike"
-                style={{ marginLeft: "auto", fontSize: 12 }}
+                className="linklike drop-remove"
                 onClick={(e) => { e.stopPropagation(); reset(); }}
               >
                 Remove

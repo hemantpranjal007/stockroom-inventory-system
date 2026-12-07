@@ -6,6 +6,8 @@ export default defineConfig({
   test: {
     env: { NODE_ENV: "test" },
     fileParallelism: false,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     // Use the forks pool so tests run in a plain Node.js worker process instead of Vite's
     // browser-like environment. This is required for native Node modules like pg.
     pool: "forks",

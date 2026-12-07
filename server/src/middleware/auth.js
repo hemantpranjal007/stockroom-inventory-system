@@ -9,7 +9,7 @@ const verifyToken = (token, next, req) => {
   try {
     const p = jwt.verify(token, config.jwtSecret);
     if (!p.shop) return next(unauthorized("Session predates workspaces; please sign in again"));
-    req.user = { id: p.sub, role: p.role, name: p.name, shopId: p.shop };
+    req.user = { id: p.sub, role: p.role, name: p.name, username: p.name, shopId: p.shop };
     next();
   } catch {
     next(unauthorized("Invalid or expired token"));

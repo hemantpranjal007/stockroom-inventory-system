@@ -54,6 +54,11 @@ const build = async (shopName, adminUser, staffUser, catalogKey) => {
       }
     }
   }
+  await pool.query(
+    `INSERT INTO shop_invoice_seq(shop_id, last_seq) VALUES($1, $2)
+     ON CONFLICT (shop_id) DO UPDATE SET last_seq = GREATEST(shop_invoice_seq.last_seq, EXCLUDED.last_seq)`,
+    [shopId, n]
+  );
   console.log(`  ${shopName}: ${CATALOGS[catalogKey].length} products, ${n} sales | ${adminUser}/admin12345  ${staffUser}/staff12345 | invite ${code}`);
 };
 
@@ -66,6 +71,7 @@ try {
   await pool.query("DELETE FROM sale_items");
   await pool.query("DELETE FROM sales");
   await pool.query("DELETE FROM stock_movements");
+  await pool.query("DELETE FROM shop_invoice_seq");
   await pool.query("DELETE FROM products");
   await pool.query("DELETE FROM users");
   await pool.query("DELETE FROM shops");

@@ -5,7 +5,7 @@ import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { config } from "./config/index.js";
-import { pool, ready } from "./db/index.js";
+import { query, ready } from "./db/index.js";
 import routes from "./routes/index.js";
 import { errorHandler } from "./middleware/error.js";
 
@@ -22,7 +22,14 @@ app.use(async (_req, res, next) => {
   try { await ready(); next(); } catch (e) { res.status(503).json({ error: "Database not ready: " + e.message }); }
 });
 
-app.get("/healthz", async (_q, r) => { await pool.query("SELECT 1"); r.json({ ok: true }); });
+app.get("/healthz", async (_q, r, next) => {
+  try {
+    await query("SELECT 1");
+    r.json({ ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
 app.use("/api", routes);
 app.use("/api", (_q, r) => r.status(404).json({ error: "Not found" }));
 
